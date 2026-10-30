@@ -366,13 +366,18 @@ pub mod wrappers {
     pub fn bus_alloc_resource_any(
         dev: &Device,
         ty: SysRes,
-        rid: c_int,
+        mut rid: c_int,
         flags: ResFlags,
     ) -> Result<Resource> {
+        #[cfg(feature = "freebsd_main")]
+        let rid_arg = rid;
+        #[cfg(feature = "freebsd_15")]
+        let rid_arg = &raw mut rid;
         // TODO: as u32 needed because bindgen flag makes macros default to signed, but RF_ACTIVE is
         // a bitfield. Ideally there'd be a heuristic for choosing signedness in cases like this
-        let res =
-            unsafe { bindings::bus_alloc_resource_any(dev.as_ptr(), ty.0, rid, flags.0 as u32) };
+        let res = unsafe {
+            bindings::bus_alloc_resource_any(dev.as_ptr(), ty.0, rid_arg, flags.0 as u32)
+        };
         if res.is_null() {
             Err(ENULLPTR)
         } else {
