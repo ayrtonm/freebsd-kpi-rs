@@ -27,27 +27,49 @@
  */
 
 use crate::bindings::u_int;
+use crate::ffi::{Ptr, Refcounted};
 use crate::malloc::{Malloc, MallocFlags};
 use crate::prelude::*;
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use core::marker::PhantomData;
-use core::mem::forget;
-use core::ops::Deref;
 use core::ptr::{NonNull, drop_in_place};
 
 #[repr(C)]
-pub struct InnerArc<T> {
+pub struct InnerArc<T, M = M_DEVBUF> {
     pub(crate) t: T,
     pub(crate) count: UnsafeCell<u_int>,
+    _mtype: PhantomData<fn() -> M>,
+}
+
+unsafe impl<T: Sync, M> Sync for InnerArc<T, M> {}
+unsafe impl<T: Send, M> Send for InnerArc<T, M> {}
+
+unsafe impl<T, M: Malloc> Refcounted for InnerArc<T, M> {
+    type Target = T;
+
+    fn ptr_target(t: &Self) -> &T {
+        &t.t
+    }
+    fn acquire_ref(t: &Self) {
+        unsafe { bindings::refcount_acquire(t.count.get()) };
+    }
+    unsafe fn release_ref(ptr: NonNull<Self>) -> bool {
+        let inner_ptr = ptr.as_ptr();
+        let count_ptr = UnsafeCell::raw_get(unsafe { &raw const (*inner_ptr).count });
+        let last = unsafe { bindings::refcount_release(count_ptr) };
+        if last {
+            unsafe { drop_in_place(&raw mut (*inner_ptr).t) };
+            unsafe { free(inner_ptr.cast::<c_void>(), M::malloc_type()) }
+        }
+        last
+    }
 }
 
 /// A pointer to an object on the heap which owns a refcount to its pointee.
 ///
 /// `Arc` stands for 'Atomically Reference Counted' so this is thread-safe.
-#[derive(Debug)]
-#[repr(C)]
-pub struct Arc<T, M: Malloc = M_DEVBUF>(NonNull<InnerArc<T>>, PhantomData<*mut M>);
+pub type Arc<T, M = M_DEVBUF> = Ptr<InnerArc<T, M>>;
 
 impl<T, M: Malloc> Arc<T, M> {
     /// Creates a new `Arc<T>`.
@@ -67,83 +89,37 @@ impl<T, M: Malloc> Arc<T, M> {
         if flags.contains(M_NOWAIT) == flags.contains(M_WAITOK) {
             return Err(EDOOFUS);
         }
-        let t_size = size_of::<InnerArc<T>>();
-        let t_align = align_of::<InnerArc<T>>();
+        let t_size = size_of::<InnerArc<T, M>>();
+        let t_align = align_of::<InnerArc<T, M>>();
         let void_ptr = malloc_aligned(t_size, t_align, M::malloc_type(), flags);
         match NonNull::new(void_ptr) {
             Some(nonnull_void_ptr) => {
-                let inner_ptr = nonnull_void_ptr.cast::<InnerArc<T>>();
+                let inner_ptr = nonnull_void_ptr.cast::<InnerArc<T, M>>();
+                let inner = InnerArc {
+                    t,
+                    count: UnsafeCell::new(0),
+                    _mtype: PhantomData,
+                };
+                unsafe { inner_ptr.as_ptr().write(inner) };
                 let count_ptr =
                     UnsafeCell::raw_get(unsafe { &raw mut (*inner_ptr.as_ptr()).count });
                 unsafe { bindings::refcount_init(count_ptr, 1) };
-                let arc_t_ptr = unsafe { &raw mut (*inner_ptr.as_ptr()).t };
-                unsafe { arc_t_ptr.write(t) };
-                Ok(Self(inner_ptr, PhantomData))
+                Ok(unsafe { Ptr::from_raw(inner_ptr.as_ptr()) })
             }
             None => Err(ENOMEM),
         }
     }
 
-    /// Destroys an `Arc` without releasing its refcount, returning a pointer in the process.
-    pub fn into_raw(x: Self) -> *mut T {
-        let inner_ptr = x.0.as_ptr();
-        let res = unsafe { &raw mut (*inner_ptr).t };
-        forget(x);
-        res
-    }
-
-    /// Creates an `Arc<T>` from a pointer.
-    pub unsafe fn from_raw(ptr: *mut InnerArc<T>) -> Self {
-        Self(NonNull::new(ptr).unwrap(), PhantomData)
-    }
-
-    pub fn clone_from_ref(x: &InnerArc<T>) -> Arc<T> {
-        let ptr = x as *const InnerArc<T>;
-        let tmp_arc = unsafe { Arc::from_raw(ptr.cast_mut()) };
-        let new_arc = tmp_arc.clone();
-        Arc::into_raw(tmp_arc);
-        new_arc
-    }
-
-    fn count_ptr(&self) -> *mut u_int {
-        let inner_ptr = self.0.as_ptr();
-        UnsafeCell::raw_get(unsafe { &raw mut (*inner_ptr).count })
-    }
-
     #[cfg(test)]
     pub(crate) fn snapshot_refcount(&self) -> u_int {
-        unsafe { bindings::refcount_load(self.count_ptr()) }
+        let inner_ptr = Ptr::as_raw(self);
+        let count_ptr = UnsafeCell::raw_get(unsafe { &raw const (*inner_ptr).count });
+        unsafe { bindings::refcount_load(count_ptr) }
     }
 }
 
 impl<T, M: Malloc> Clone for Arc<T, M> {
     fn clone(&self) -> Self {
-        unsafe { bindings::refcount_acquire(self.count_ptr()) };
-        let inner_ptr = self.0.as_ptr();
-        unsafe { Arc::from_raw(inner_ptr) }
-    }
-}
-
-unsafe impl<T: Sync + Send, M: Malloc> Send for Arc<T, M> {}
-unsafe impl<T: Sync + Send, M: Malloc> Sync for Arc<T, M> {}
-
-impl<T, M: Malloc> Deref for Arc<T, M> {
-    type Target = T;
-
-    fn deref(&self) -> &Self::Target {
-        unsafe { &self.0.as_ref().t }
-    }
-}
-
-impl<T, M: Malloc> Drop for Arc<T, M> {
-    fn drop(&mut self) {
-        let inner_ptr = self.0.as_ptr();
-        let count_ptr = self.count_ptr();
-        let last = unsafe { bindings::refcount_release(count_ptr) };
-        if last {
-            let arc_t_ptr = unsafe { &raw mut (*inner_ptr).t };
-            unsafe { drop_in_place(arc_t_ptr) };
-            unsafe { free(inner_ptr.cast::<c_void>(), M::malloc_type()) }
-        }
+        Ptr::from_ref(unsafe { self.0.as_ref() })
     }
 }
