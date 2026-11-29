@@ -113,8 +113,8 @@ unsafe impl Sync for Ucred {}
 unsafe impl Send for Ucred {}
 
 unsafe impl Refcounted for Ucred {
-    fn acquire_ref(&self) {
-        unsafe { bindings::crhold(self.as_ptr()) };
+    fn acquire_ref(t: &Self) {
+        unsafe { bindings::crhold(t.as_ptr()) };
     }
 
     unsafe fn release_ref(ptr: NonNull<Ucred>) -> bool {

@@ -275,7 +275,7 @@ pub mod wrappers {
             return Err(ErrCode::from(res));
         }
         // This is si_drv1's refcount so don't release it
-        args.sc.acquire_ref();
+        Refcounted::acquire_ref(&*args.sc);
         args.sc.cdev.store(outp, Ordering::Release);
         Ok(args.sc)
     }

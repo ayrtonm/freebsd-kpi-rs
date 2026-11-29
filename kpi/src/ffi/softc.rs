@@ -45,8 +45,8 @@ use core::sync::atomic::{AtomicPtr, Ordering};
 use core::{fmt, ptr};
 
 unsafe impl<T: 'static> Refcounted for Softc<T> {
-    fn acquire_ref(&self) {
-        let count_ptr = self.count.get();
+    fn acquire_ref(t: &Self) {
+        let count_ptr = t.count.get();
         unsafe { bindings::refcount_acquire(count_ptr) };
     }
     unsafe fn release_ref(sc: NonNull<Self>) -> bool {
@@ -275,7 +275,7 @@ pub struct Ptr<T: Refcounted + 'static>(pub(crate) NonNull<T>, PhantomData<T>);
 
 impl<T: Refcounted> Ptr<T> {
     pub fn new(t: &T) -> Self {
-        t.acquire_ref();
+        Refcounted::acquire_ref(t);
         Self(NonNull::from(t), PhantomData)
     }
 

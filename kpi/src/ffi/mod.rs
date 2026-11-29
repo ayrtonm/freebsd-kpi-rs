@@ -68,7 +68,7 @@ pub trait Embeds<T> {
 }
 
 pub unsafe trait Refcounted {
-    fn acquire_ref(&self);
+    fn acquire_ref(t: &Self);
     // The pointee might be freed during this call so this can't take a &self
     unsafe fn release_ref(ptr: NonNull<Self>) -> bool;
 }
