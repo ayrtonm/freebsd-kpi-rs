@@ -44,7 +44,7 @@ use core::ptr::{NonNull, drop_in_place, null_mut};
 use core::sync::atomic::{AtomicPtr, Ordering};
 use core::{fmt, ptr};
 
-unsafe impl<T: 'static> Refcounted for Softc<T> {
+unsafe impl<T> Refcounted for Softc<T> {
     fn acquire_ref(t: &Self) {
         let count_ptr = t.count.get();
         unsafe { bindings::refcount_acquire(count_ptr) };
@@ -167,7 +167,7 @@ impl<T> Softc<T> {
     }
 }
 
-impl<'a, T: 'static + Debug> Debug for Softc<T> {
+impl<T: Debug> Debug for Softc<T> {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         Debug::fmt(&self.inner, f)
     }
@@ -250,7 +250,7 @@ impl<T> Uninit<T> {
     }
 }
 
-impl<T: 'static> Ptr<Softc<T>> {
+impl<T> Ptr<Softc<T>> {
     pub fn into_raw_with_count(t: Self) -> (*mut T, *mut u_int) {
         let ptr = t.0.as_ptr();
         let count_ptr = UnsafeCell::raw_get(unsafe { &raw const (*ptr).count });
@@ -271,7 +271,7 @@ impl<T: 'static> Ptr<Softc<T>> {
 }
 
 #[repr(C)]
-pub struct Ptr<T: Refcounted + 'static>(pub(crate) NonNull<T>, PhantomData<T>);
+pub struct Ptr<T: Refcounted>(pub(crate) NonNull<T>, PhantomData<T>);
 
 impl<T: Refcounted> Ptr<T> {
     pub fn new(t: &T) -> Self {
@@ -322,7 +322,7 @@ unsafe impl<T: Refcounted + Sync + Send> Sync for Ptr<T> {}
 unsafe impl<T: Refcounted + Sync + Send> Send for Ptr<T> {}
 
 #[repr(C)]
-pub struct NullablePtr<T: Refcounted + 'static>(pub(crate) AtomicPtr<T>);
+pub struct NullablePtr<T: Refcounted>(pub(crate) AtomicPtr<T>);
 
 impl<T: Refcounted> NullablePtr<T> {
     pub const fn new() -> NullablePtr<T> {

@@ -81,7 +81,7 @@ define_interface! {
     };
 }
 
-pub struct MakeDevArgs<T: 'static> {
+pub struct MakeDevArgs<T> {
     pub flags: i32,
     pub uid: i32,
     pub gid: i32,
@@ -284,7 +284,7 @@ pub mod wrappers {
     ///
     /// The softc is freed with the allocator recorded in the cdev by `make_dev_s`. Panics if any
     /// other `Ptr` to the softc is still outstanding.
-    pub fn destroy_dev<T: 'static>(sc: Ptr<Softc<T>>) -> Result<()> {
+    pub fn destroy_dev<T>(sc: Ptr<Softc<T>>) -> Result<()> {
         let dev = sc.cdev.swap(null_mut(), Ordering::AcqRel);
         if dev.is_null() {
             return Err(EALREADY);

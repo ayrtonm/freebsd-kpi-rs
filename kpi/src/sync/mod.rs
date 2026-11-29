@@ -214,7 +214,7 @@ impl<T> Checked<T> {
 }
 
 /// A reference to a mutably borrowed [`Checked<T>`]
-pub struct CheckedGuard<'b, T: 'b + ?Sized> {
+pub struct CheckedGuard<'b, T: ?Sized> {
     value: *mut T,
     borrowed: &'b AtomicBool,
 }
