@@ -115,7 +115,7 @@ impl<T, M: Malloc> Vec<T, M> {
     }
 
     /// Constructs an empty `Vec<T>` with *exactly* the specified capacity.
-    pub fn try_with_capacity(capacity: usize, mtype: M, flags: MallocFlags) -> Result<Self> {
+    pub fn try_with_capacity(capacity: usize, _mtype: M, flags: MallocFlags) -> Result<Self> {
         if flags.contains(M_NOWAIT) && flags.contains(M_WAITOK) {
             return Err(EDOOFUS);
         };
@@ -229,7 +229,7 @@ impl<T, M: Malloc> Vec<T, M> {
         Some(unsafe { read(self.as_mut_ptr().add(self.len)) })
     }
 
-    pub fn into_boxed_slice(mut self, flags: MallocFlags) -> Box<[T], M> {
+    pub fn into_boxed_slice(self, flags: MallocFlags) -> Box<[T], M> {
         self.try_into_boxed_slice(flags).unwrap()
     }
 
@@ -384,7 +384,7 @@ mod tests {
 
     #[test]
     fn small_vec() {
-        let mut x: Vec<(u32, LoudDrop)> = Vec::try_with_capacity(3, M_NOWAIT).unwrap();
+        let mut x: Vec<(u32, LoudDrop)> = Vec::try_with_capacity(3, M_DEVBUF, M_NOWAIT).unwrap();
         x.push((1, LoudDrop));
         x.push((2, LoudDrop));
     }
@@ -419,7 +419,7 @@ mod tests {
 
     #[test]
     fn oom() {
-        let x = Vec::<u8>::try_with_capacity(4, M_USE_RESERVE);
+        let x = Vec::<u8>::try_with_capacity(4, M_DEVBUF, M_USE_RESERVE);
         assert_eq!(x.err(), Some(ENOMEM));
     }
 }

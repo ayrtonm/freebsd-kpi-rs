@@ -30,7 +30,6 @@ use crate::prelude::*;
 use crate::bindings::{MAXCOMLEN, proc, ucred};
 use crate::ffi::{Refcounted, Ptr};
 use core::ffi::c_char;
-use core::mem::forget;
 use core::ptr::NonNull;
 
 define_wrapper_type!(CurThread, thread);

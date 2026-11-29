@@ -249,7 +249,7 @@ mod tests {
 
     #[test]
     fn push_short_cstring() {
-        let mut full_str: CString<M_DEVBUF> = CString::new(c"hello", M_WAITOK);
+        let mut full_str = CString::new(c"hello", M_DEVBUF, M_WAITOK);
         let res = full_str.push(b'x');
         assert!(res.is_err());
     }
