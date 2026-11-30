@@ -29,6 +29,7 @@
 use crate::ErrCode;
 use crate::bindings::{callout, callout_func_t, ich_func_t, intr_config_hook};
 use crate::ffi::{Ptr, Softc};
+use crate::module::MODULE_REFS;
 use crate::prelude::*;
 use core::cell::UnsafeCell;
 use core::ffi::{c_int, c_void};
@@ -120,6 +121,20 @@ impl Drop for Callout {
     fn drop(&mut self) {
         let c_callout = self.inner.get();
         let _res = unsafe { bindings::_callout_stop_safe(c_callout, bindings::CS_DRAIN) };
+        unsafe { Callout::release_arg(self) };
+    }
+}
+
+impl Callout {
+    unsafe fn release_arg(c: *mut Callout) {
+        let count_ptr = unsafe { (*c).count_ptr };
+        if count_ptr.is_null() {
+            return;
+        }
+        unsafe { (*c).count_ptr = null_mut() };
+        let old = unsafe { (*count_ptr).fetch_sub(1, Ordering::Release) };
+        assert!(old != 1);
+        MODULE_REFS.fetch_sub(1, Ordering::Release);
     }
 }
 
@@ -248,6 +263,7 @@ pub mod wrappers {
         let inner_ptr = unsafe { &raw mut (*c).inner };
         let c_callout = UnsafeCell::raw_get(inner_ptr);
         let _res = unsafe { bindings::fn_callout_drain(c_callout) };
+        unsafe { Callout::release_arg(c) };
     }
 
     pub fn callout_reset<T>(
@@ -256,7 +272,9 @@ pub mod wrappers {
         func: CalloutFn<T>,
         arg: Ptr<Softc<T>>,
     ) -> Result<()> {
-        if !c.count_ptr.is_null() {
+        if c.count_ptr.is_null() {
+            MODULE_REFS.fetch_add(1, Ordering::Relaxed);
+        } else {
             let old = unsafe { (*c.count_ptr).fetch_sub(1, Ordering::Release) };
             assert!(old != 1);
         }

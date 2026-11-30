@@ -31,6 +31,7 @@ use crate::bindings::{bus_size_t, resource, resource_spec};
 use crate::device::Device;
 use crate::ffi::{Ptr, Softc};
 use crate::kobj::{AsCType, AsRustType};
+use crate::module::MODULE_REFS;
 use crate::prelude::*;
 use core::cell::UnsafeCell;
 use core::ffi::{c_int, c_void};
@@ -329,6 +330,7 @@ pub mod wrappers {
         if res != 0 {
             return Err(ErrCode::from(res));
         };
+        MODULE_REFS.fetch_add(1, Ordering::Relaxed);
         Ok(())
     }
 
@@ -344,6 +346,7 @@ pub mod wrappers {
         if res != 0 {
             Err(ErrCode::from(res))
         } else {
+            MODULE_REFS.fetch_sub(1, Ordering::Release);
             Ok(())
         }
     }

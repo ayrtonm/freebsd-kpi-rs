@@ -31,6 +31,7 @@ use crate::bindings::{task, taskqueue};
 use crate::ffi::{ArrayCString, Ptr, Softc};
 use crate::intr::Priority;
 use crate::malloc::MallocFlags;
+use crate::module::MODULE_REFS;
 use crate::prelude::*;
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
@@ -112,6 +113,7 @@ impl Task {
             return Err(EDOOFUS);
         }
         let (ctx, count_ptr) = Ptr::into_raw_with_count(arg);
+        MODULE_REFS.fetch_add(1, Ordering::Relaxed);
 
         unsafe {
             let c_task = self.inner.get();
@@ -139,6 +141,7 @@ impl Drop for Task {
         if !count_ptr.is_null() {
             let old = unsafe { (*count_ptr).fetch_sub(1, Ordering::Release) };
             assert!(old != 1);
+            MODULE_REFS.fetch_sub(1, Ordering::Release);
         }
     }
 }

@@ -28,6 +28,10 @@
 
 use crate::prelude::*;
 use core::ffi::c_void;
+use core::sync::atomic::AtomicUsize;
+
+#[doc(hidden)]
+pub static MODULE_REFS: AtomicUsize = AtomicUsize::new(0);
 
 #[allow(unused_variables)]
 pub trait Module {
@@ -61,7 +65,16 @@ macro_rules! define_module {
             use $crate::module::Module;
             let res = match ty as core::ffi::c_uint {
                 $crate::bindings::MOD_LOAD => <$module_ty as Module>::on_load(data),
-                $crate::bindings::MOD_UNLOAD => <$module_ty as Module>::on_unload(data),
+                $crate::bindings::MOD_UNLOAD => match <$module_ty as Module>::on_unload(data) {
+                    Ok(())
+                        if $crate::module::MODULE_REFS
+                            .load(core::sync::atomic::Ordering::Acquire)
+                            != 0 =>
+                    {
+                        Err($crate::err_codes::EBUSY)
+                    }
+                    res => res,
+                },
                 $crate::bindings::MOD_QUIESCE => <$module_ty as Module>::on_quiesce(data),
                 $crate::bindings::MOD_SHUTDOWN => <$module_ty as Module>::on_shutdown(data),
                 _ => Err(ENOTSUP),
