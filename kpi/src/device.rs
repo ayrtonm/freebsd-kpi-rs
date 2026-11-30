@@ -154,9 +154,9 @@ define_interface! {
         and typedef device_detach_t,
         with drop glue {
             let (sc_ptr, count_ptr) = $crate::ffi::Softc::as_raw(dev);
-            let last = unsafe { $crate::bindings::refcount_release(count_ptr) };
-            if !last {
-                let num_refs = unsafe { $crate::bindings::refcount_load(count_ptr) };
+            let old = unsafe { (*count_ptr).fetch_sub(1, core::sync::atomic::Ordering::AcqRel) };
+            if old != 1 {
+                let num_refs = old - 1;
                 panic!("tried to detach device with {} outstanding softc leases", num_refs);
             }
             unsafe { core::ptr::drop_in_place(sc_ptr) }

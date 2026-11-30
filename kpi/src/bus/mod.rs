@@ -27,7 +27,7 @@
  */
 
 use crate::ErrCode;
-use crate::bindings::{bus_size_t, resource, resource_spec, u_int};
+use crate::bindings::{bus_size_t, resource, resource_spec};
 use crate::device::Device;
 use crate::ffi::{Ptr, Softc};
 use crate::kobj::{AsCType, AsRustType};
@@ -38,7 +38,7 @@ use core::mem::transmute;
 use core::ops::BitOr;
 use core::pin::Pin;
 use core::ptr::{addr_of_mut, null_mut};
-use core::sync::atomic::{AtomicPtr, Ordering};
+use core::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 
 pub mod dma;
 
@@ -148,7 +148,7 @@ impl Register {
 pub struct Irq {
     pub res: *mut resource,
     pub cookie: UnsafeCell<*mut c_void>,
-    count_ptr: AtomicPtr<u_int>,
+    count_ptr: AtomicPtr<AtomicUsize>,
 }
 
 impl Default for Irq {
@@ -338,8 +338,8 @@ pub mod wrappers {
         let cookie = unsafe { *cookiep };
         let count_ptr = irq.count_ptr.load(Ordering::Relaxed);
         irq.count_ptr.store(null_mut(), Ordering::Relaxed);
-        let last = unsafe { bindings::refcount_release(count_ptr) };
-        assert!(!last);
+        let old = unsafe { (*count_ptr).fetch_sub(1, Ordering::Release) };
+        assert!(old != 1);
         let res = unsafe { bindings::bus_teardown_intr(dev_ptr, irq.res, cookie) };
         if res != 0 {
             Err(ErrCode::from(res))

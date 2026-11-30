@@ -27,7 +27,7 @@
  */
 
 use crate::ErrCode;
-use crate::bindings::{callout, callout_func_t, ich_func_t, intr_config_hook, u_int};
+use crate::bindings::{callout, callout_func_t, ich_func_t, intr_config_hook};
 use crate::ffi::{Ptr, Softc};
 use crate::prelude::*;
 use core::cell::UnsafeCell;
@@ -36,6 +36,7 @@ use core::marker::PhantomPinned;
 use core::mem::transmute;
 use core::pin::Pin;
 use core::ptr::null_mut;
+use core::sync::atomic::{AtomicUsize, Ordering};
 
 #[cfg(feature = "intrng")]
 mod intrng;
@@ -99,7 +100,7 @@ pub type CalloutFn<T> = extern "C" fn(&Softc<T>);
 #[derive(Debug, Default)]
 pub struct Callout {
     inner: UnsafeCell<callout>,
-    count_ptr: *mut u_int,
+    count_ptr: *mut AtomicUsize,
 }
 
 unsafe impl Sync for Callout {}
@@ -256,8 +257,8 @@ pub mod wrappers {
         arg: Ptr<Softc<T>>,
     ) -> Result<()> {
         if !c.count_ptr.is_null() {
-            let last = unsafe { bindings::refcount_release(c.count_ptr) };
-            assert!(!last);
+            let old = unsafe { (*c.count_ptr).fetch_sub(1, Ordering::Release) };
+            assert!(old != 1);
         }
         let (arg_ptr, count_ptr) = Ptr::into_raw_with_count(arg);
         c.count_ptr = count_ptr;

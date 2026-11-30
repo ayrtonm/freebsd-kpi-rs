@@ -26,7 +26,7 @@
  * SUCH DAMAGE.
  */
 
-use crate::bindings::{_device, cdev, device_t, malloc_type, u_int};
+use crate::bindings::{_device, cdev, device_t, malloc_type};
 use crate::boxed::Box;
 use crate::cdev::CDev;
 use crate::device::Device;
@@ -41,7 +41,7 @@ use core::mem::{MaybeUninit, forget};
 use core::ops::Deref;
 use core::pin::Pin;
 use core::ptr::{NonNull, drop_in_place, null_mut};
-use core::sync::atomic::{AtomicPtr, Ordering};
+use core::sync::atomic::{AtomicPtr, AtomicUsize, Ordering, fence};
 use core::{fmt, ptr};
 
 unsafe impl<T> Refcounted for Softc<T> {
@@ -51,16 +51,15 @@ unsafe impl<T> Refcounted for Softc<T> {
         t
     }
     fn acquire_ref(t: &Self) {
-        let count_ptr = t.count.get();
-        unsafe { bindings::refcount_acquire(count_ptr) };
+        t.count.fetch_add(1, Ordering::Relaxed);
     }
     unsafe fn release_ref(sc: NonNull<Self>) -> bool {
         let sc_ptr = sc.as_ptr();
-        let count_ptr = UnsafeCell::raw_get(unsafe { &raw mut (*sc_ptr).count });
-        let last = unsafe { bindings::refcount_release(count_ptr) };
+        let last = unsafe { (*sc_ptr).count.fetch_sub(1, Ordering::Release) } == 1;
         if !last {
             return last;
         }
+        fence(Ordering::Acquire);
         let mtype = unsafe { (*sc_ptr).mtype };
         match mtype {
             Some(mtype) => unsafe {
@@ -95,10 +94,7 @@ pub struct Softc<T> {
     // This can change after init without synchronization so it must be atomic
     pub(crate) cdev: AtomicPtr<cdev>,
     pub(crate) mtype: Option<NonNull<malloc_type>>,
-    // The u_int must be behind an UnsafeCell since it's modified while behind a shared reference.
-    // It avoids data races by using the atomic C KPI refcount_* functions. This is a u32 so there
-    // should be at least a u32 of padding after it.
-    count: UnsafeCell<u_int>,
+    count: AtomicUsize,
 }
 
 unsafe impl<T: Sync> Sync for Softc<T> {}
@@ -116,15 +112,12 @@ impl<T> Softc<T> {
                 dev: None,
                 cdev: AtomicPtr::new(null_mut()),
                 mtype: Some(NonNull::new(M::malloc_type().as_raw()).unwrap()),
-                count: UnsafeCell::new(0),
+                count: AtomicUsize::new(1),
             },
             mtype,
             flags,
         )?;
         let sc_ptr = Box::into_raw(sc);
-        let count_ptr = UnsafeCell::raw_get(unsafe { &raw mut (*sc_ptr).count });
-        // This is just an address-insensitive atomic write
-        unsafe { bindings::refcount_init(count_ptr, 1) };
         let res = unsafe { Ptr::<Softc<T>>::from_raw(sc_ptr) };
         Ok(res)
     }
@@ -150,8 +143,7 @@ impl<T> Softc<T> {
     }
 
     pub fn acquire_ptr(&self) -> Ptr<Softc<T>> {
-        let count_ptr = self.count.get();
-        unsafe { bindings::refcount_acquire(count_ptr) };
+        self.count.fetch_add(1, Ordering::Relaxed);
         Ptr(NonNull::from_ref(self), PhantomData)
     }
 
@@ -166,9 +158,9 @@ impl<T> Softc<T> {
         self.as_pin().project()
     }
 
-    pub fn as_raw(sc: &Self) -> (*mut T, *mut u_int) {
+    pub fn as_raw(sc: &Self) -> (*mut T, *mut AtomicUsize) {
         let t_ptr = ptr::from_ref(&sc.inner).cast_mut();
-        (t_ptr, sc.count.get())
+        (t_ptr, (&raw const sc.count).cast_mut())
     }
 }
 
@@ -227,11 +219,11 @@ impl<T> Uninit<T> {
     /// Panics if the softc was already initialized.
     pub fn init(&self, t: T) -> &Softc<T> {
         let sc_ptr: *mut Softc<T> = self.0.get().cast();
-        let count_ptr = UnsafeCell::raw_get(unsafe { &raw mut (*sc_ptr).count });
+        let count = unsafe { &(*sc_ptr).count };
 
         // newbus zeroes the softc so count is only nonzero after init. Uninit is !Sync so this
         // can't race.
-        assert!(unsafe { *count_ptr } == 0, "softc was already initialized");
+        assert!(count.load(Ordering::Relaxed) == 0, "softc was already initialized");
 
         unsafe {
             let inner_ptr = &raw mut (*sc_ptr).inner;
@@ -239,8 +231,7 @@ impl<T> Uninit<T> {
             inner_ptr.write(t);
         }
 
-        // This points to the heap, but this is just an address-insensitive atomic write anyway
-        unsafe { bindings::refcount_init(count_ptr, 1) };
+        count.store(1, Ordering::Release);
 
         // All fields are now initialized since `dev` was written in `from_raw` and `inner` and
         // `count` were written above.
@@ -250,15 +241,14 @@ impl<T> Uninit<T> {
     #[doc(hidden)]
     pub fn is_init(&self) -> bool {
         let sc_ptr: *mut Softc<T> = self.0.get().cast();
-        let count_ptr = UnsafeCell::raw_get(unsafe { &raw const (*sc_ptr).count });
-        unsafe { bindings::refcount_load(count_ptr) != 0 }
+        unsafe { (*sc_ptr).count.load(Ordering::Relaxed) != 0 }
     }
 }
 
 impl<T> Ptr<Softc<T>> {
-    pub fn into_raw_with_count(t: Self) -> (*mut T, *mut u_int) {
+    pub fn into_raw_with_count(t: Self) -> (*mut T, *mut AtomicUsize) {
         let ptr = t.0.as_ptr();
-        let count_ptr = UnsafeCell::raw_get(unsafe { &raw const (*ptr).count });
+        let count_ptr = unsafe { &raw mut (*ptr).count };
         forget(t);
         (ptr.cast::<T>(), count_ptr)
     }

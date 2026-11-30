@@ -27,7 +27,7 @@
  */
 
 use crate::ErrCode;
-use crate::bindings::{task, taskqueue, u_int};
+use crate::bindings::{task, taskqueue};
 use crate::ffi::{ArrayCString, Ptr, Softc};
 use crate::intr::Priority;
 use crate::malloc::MallocFlags;
@@ -37,7 +37,7 @@ use core::ffi::c_void;
 use core::marker::PhantomPinned;
 use core::pin::Pin;
 use core::ptr::null_mut;
-use core::sync::atomic::{AtomicPtr, Ordering};
+use core::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 
 /// A pointer to a taskqueue struct.
 ///
@@ -79,7 +79,7 @@ pub type TaskFn<T> = extern "C" fn(&Softc<T>, u32);
 #[derive(Debug)]
 pub struct Task {
     inner: UnsafeCell<task>,
-    count_ptr: AtomicPtr<u_int>,
+    count_ptr: AtomicPtr<AtomicUsize>,
     _pin: PhantomPinned,
 }
 
@@ -87,8 +87,8 @@ unsafe impl Sync for Task {}
 unsafe impl Send for Task {}
 
 impl Task {
-    const UNINIT: *mut u_int = null_mut();
-    const BUSY: *mut u_int = 1 as *mut u_int;
+    const UNINIT: *mut AtomicUsize = null_mut();
+    const BUSY: *mut AtomicUsize = 1 as *mut AtomicUsize;
 
     pub fn new() -> Self {
         Self {
@@ -137,8 +137,8 @@ impl Drop for Task {
         }
         let count_ptr = self.count_ptr.load(Ordering::Relaxed);
         if !count_ptr.is_null() {
-            let last = unsafe { bindings::refcount_release(count_ptr) };
-            assert!(!last);
+            let old = unsafe { (*count_ptr).fetch_sub(1, Ordering::Release) };
+            assert!(old != 1);
         }
     }
 }
