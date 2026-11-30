@@ -83,7 +83,7 @@ pub trait CDevSw: CDevSwInternal {
     fn d_ioctl(
         sc: &Softc<Self::Softc>,
         cmd: IoctlCmd,
-        data: Option<&mut [u8]>,
+        data: IoctlData,
         fflag: i32,
         td: &CurThread,
     ) -> Result<()> {
@@ -99,7 +99,7 @@ define_interface! {
     unsafe fn d_write(dev: *mut bindings::cdev, uio: *mut bindings::uio, iof: i32) -> i32;
     unsafe fn d_ioctl(dev: *mut bindings::cdev, cmd: bindings::u_long, data: bindings::caddr_t, fflag: i32, td: *mut bindings::thread) -> i32,
     with init glue {
-        let data = unsafe { $crate::cdev::ioctl_buf(cmd, &data) };
+        let data = unsafe { $crate::cdev::IoctlData::new_unchecked(cmd, &data) };
     };
 }
 
@@ -199,14 +199,17 @@ impl AsRustType<'_, IoctlCmd> for u64 {
 
 pub struct IoctlData<'a>(IoctlCmd, &'a mut [u8]);
 
-#[doc(hidden)]
-pub unsafe fn ioctl_buf(cmd: IoctlCmd, buf: &*mut c_char) -> Option<&mut [u8]> {
-    // This covers invalid ioctls like IOC_VOID && (IOC_IN || IOC_OUT) too
-    if cmd.is_void() {
-        return None;
+impl<'a> IoctlData<'a> {
+    pub unsafe fn new_unchecked(cmd: IoctlCmd, buf: &'a *mut c_char) -> IoctlData {
+        // This covers invalid ioctls like IOC_VOID && (IOC_IN || IOC_OUT) too
+        let len = if cmd.is_void() {
+            0
+        } else {
+            cmd.length() as usize
+        };
+        let ptr = buf.cast::<u8>();
+        Self(cmd, unsafe { from_raw_parts_mut(ptr, len) })
     }
-    let ptr = buf.cast::<u8>();
-    Some(unsafe { from_raw_parts_mut(ptr, cmd.length() as usize) })
 }
 
 define_wrapper_type!(Uio, uio);
