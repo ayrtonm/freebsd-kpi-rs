@@ -157,7 +157,7 @@ define_interface! {
             let old = unsafe { (*count_ptr).fetch_sub(1, core::sync::atomic::Ordering::AcqRel) };
             if old != 1 {
                 let num_refs = old - 1;
-                panic!("tried to detach device with {} outstanding softc leases", num_refs);
+                panic!("tried to detach device with {} softc references", num_refs);
             }
             unsafe { core::ptr::drop_in_place(sc_ptr) }
         };
@@ -326,7 +326,7 @@ pub mod wrappers {
     ///
     /// Note the existence of the Device ensures that the device won't be detached for its
     /// associated lifetime so the returned Ptr has a matching lifetime. To use the softc past that
-    /// scope, turn it into a lease using Ptr::lease.
+    /// scope, turn it into a pointer using `sc.acquire_ptr()`
     pub fn device_get_softc<D: DeviceIf>(dev: &Device) -> &Softc<D::Softc> {
         assert!(device_get_state(dev) == DS_ATTACHED);
         assert!(device_matches_driver::<D>(dev));
@@ -348,7 +348,7 @@ pub mod wrappers {
     /// this function does not race with device_detach. Since this function starts from a device_t
     /// it is not allowed to make many assumptions about the device or driver. This means there is
     /// no reliable way to ensure the device won't be detached while this function runs. Before
-    /// returning this function gets a lease to the softc which may catch cases where the caller is
+    /// returning this function gets a Ptr to the softc which may catch cases where the caller is
     /// racing with device_detach, but before that there is no guarantee for detachable devices.
     pub unsafe fn device_get_softc_unchecked<D: DeviceIf>(dev_ptr: device_t) -> Ptr<Softc<D::Softc>> {
         assert!(!dev_ptr.is_null());
