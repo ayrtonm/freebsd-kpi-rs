@@ -334,6 +334,10 @@ impl<T: Refcounted> NullablePtr<T> {
         Some(unsafe { Ptr::from_raw(ptr) })
     }
 
+    pub fn set(&self, ptr: Ptr<T>) {
+        self.swap(ptr);
+    }
+
     pub fn swap(&self, ptr: Ptr<T>) -> Option<Ptr<T>> {
         let new_ptr = Ptr::into_raw(ptr);
         let old_ptr = self.0.swap(new_ptr, Ordering::AcqRel);
@@ -341,6 +345,15 @@ impl<T: Refcounted> NullablePtr<T> {
             return None;
         }
         Some(unsafe { Ptr::from_raw(old_ptr) })
+    }
+
+    pub fn acquire_ptr(&self) -> Option<Ptr<T>> {
+        // TODO: Double check these orderings
+        let ptr = self.0.load(Ordering::Acquire);
+        if ptr.is_null() {
+            return None;
+        }
+        Some(unsafe { Ptr::from_raw(ptr) })
     }
 }
 
