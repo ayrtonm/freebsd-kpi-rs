@@ -28,7 +28,7 @@
 
 use crate::ErrCode;
 use crate::bindings::{callout, callout_func_t, ich_func_t, intr_config_hook};
-use crate::ffi::{Ptr, Softc};
+use crate::ffi::{Ptr, Softc, NullablePtr, Refcounted};
 use crate::module::MODULE_REFS;
 use crate::prelude::*;
 use core::cell::UnsafeCell;
@@ -96,44 +96,36 @@ impl Drop for ConfigHook {
     }
 }
 
-pub type CalloutFn<T> = extern "C" fn(&Softc<T>);
+pub type CalloutFn<T> = extern "C" fn(&<T as Refcounted>::Target);
 
-#[derive(Debug, Default)]
-pub struct Callout {
+#[derive(Debug)]
+pub struct Callout<T: Refcounted> {
     inner: UnsafeCell<callout>,
-    count_ptr: *mut AtomicUsize,
+    ptr: NullablePtr<T>,
 }
 
-unsafe impl Sync for Callout {}
-unsafe impl Send for Callout {}
+unsafe impl<T: Refcounted> Sync for Callout<T> {}
+unsafe impl<T: Refcounted> Send for Callout<T> {}
 
-impl Callout {
+impl<T: Refcounted> Callout<T> {
     pub fn new() -> Self {
         let inner = UnsafeCell::new(callout::default());
         Self {
             inner,
-            count_ptr: null_mut(),
+            ptr: NullablePtr::new(),
         }
     }
 }
 
-impl Drop for Callout {
+impl<T: Refcounted> Default for Callout<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T: Refcounted> Drop for Callout<T> {
     fn drop(&mut self) {
-        let c_callout = self.inner.get();
-        let _res = unsafe { bindings::_callout_stop_safe(c_callout, bindings::CS_DRAIN) };
-        unsafe { Callout::release_arg(self) };
-    }
-}
-
-impl Callout {
-    unsafe fn release_arg(c: *mut Callout) {
-        let count_ptr = unsafe { (*c).count_ptr };
-        if count_ptr.is_null() {
-            return;
-        }
-        unsafe { (*c).count_ptr = null_mut() };
-        let old = unsafe { (*count_ptr).fetch_sub(1, Ordering::Release) };
-        assert!(old != 1);
+        callout_drain(self);
         MODULE_REFS.fetch_sub(1, Ordering::Release);
     }
 }
@@ -252,48 +244,41 @@ pub mod wrappers {
         }
     }
 
-    pub fn callout_init(c: &mut Callout) -> Result<()> {
+    pub fn callout_init<T: Refcounted>(c: &Callout<T>) -> Result<()> {
         unsafe {
             bindings::callout_init(c.inner.get(), 1 /* always mpsafe */)
         }
         Ok(())
     }
 
-    pub fn callout_drain(c: *mut Callout) {
-        let inner_ptr = unsafe { &raw mut (*c).inner };
-        let c_callout = UnsafeCell::raw_get(inner_ptr);
-        let _res = unsafe { bindings::fn_callout_drain(c_callout) };
-        unsafe { Callout::release_arg(c) };
+    pub fn callout_drain<T: Refcounted>(c: &Callout<T>) {
+        let _res = unsafe { bindings::fn_callout_drain(c.inner.get()) };
     }
 
-    pub fn callout_reset<T>(
-        c: &mut Callout,
+    pub fn callout_reset<T: Refcounted>(
+        c: &Callout<T>,
         ticks: u32,
         func: CalloutFn<T>,
-        arg: Ptr<Softc<T>>,
+        arg: Ptr<T>,
     ) -> Result<()> {
-        if c.count_ptr.is_null() {
+        let arg_ptr = Ptr::as_raw(&arg).cast::<c_void>();
+        let old_ptr = c.ptr.swap(arg);
+        if old_ptr.is_none() {
             MODULE_REFS.fetch_add(1, Ordering::Relaxed);
-        } else {
-            let old = unsafe { (*c.count_ptr).fetch_sub(1, Ordering::Release) };
-            assert!(old != 1);
         }
-        let (arg_ptr, count_ptr) = Ptr::into_raw_with_count(arg);
-        c.count_ptr = count_ptr;
-
         let c_callout = c.inner.get();
         let ticks = ticks.try_into().unwrap();
         let func = unsafe { transmute::<Option<CalloutFn<T>>, callout_func_t>(Some(func)) };
 
         let res =
-            unsafe { bindings::fn_callout_reset(c_callout, ticks, func, arg_ptr.cast::<c_void>()) };
+            unsafe { bindings::fn_callout_reset(c_callout, ticks, func, arg_ptr) };
         if res != 0 {
             return Err(ErrCode::from(res));
         }
         Ok(())
     }
 
-    pub fn callout_schedule(c: &mut Callout, ticks: u32) -> Result<()> {
+    pub fn callout_schedule<T: Refcounted>(c: &Callout<T>, ticks: u32) -> Result<()> {
         let res = unsafe { bindings::callout_schedule(c.inner.get(), ticks.try_into().unwrap()) };
         if res != 0 {
             return Err(ErrCode::from(res));

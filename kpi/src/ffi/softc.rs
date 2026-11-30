@@ -266,6 +266,7 @@ impl<T> Ptr<Softc<T>> {
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct Ptr<T: Refcounted>(pub(crate) NonNull<T>, PhantomData<T>);
 
 impl<T: Refcounted> Ptr<T> {
@@ -317,6 +318,7 @@ unsafe impl<T: Refcounted + Sync + Send> Sync for Ptr<T> {}
 unsafe impl<T: Refcounted + Sync + Send> Send for Ptr<T> {}
 
 #[repr(C)]
+#[derive(Debug, Default)]
 pub struct NullablePtr<T: Refcounted>(pub(crate) AtomicPtr<T>);
 
 impl<T: Refcounted> NullablePtr<T> {
