@@ -191,10 +191,15 @@ impl Drop for SgList {
     }
 }
 
+#[cfg(feature = "freebsd_15")]
+type SgListSegSize = u16;
+#[cfg(feature = "freebsd_main")]
+type SgListSegSize = u32;
+
 pub struct LocalSgList<'a, const N: usize> {
     sg: sglist,
     segs: [sglist_seg; N],
-    read_end: Option<u32>,
+    read_end: Option<SgListSegSize>,
     _marker: PhantomData<&'a mut ()>,
 }
 
@@ -220,17 +225,19 @@ impl<'a, const N: usize> LocalSgList<'a, N> {
     }
 
     pub fn nseg_readable(&self) -> u32 {
-        match self.read_end {
+        let res = match self.read_end {
             Some(r) => r,
             None => self.sg.sg_nseg,
-        }
+        };
+        res as u32
     }
 
     pub fn nseg_writeable(&self) -> u32 {
-        match self.read_end {
+        let res = match self.read_end {
             Some(r) => self.sg.sg_nseg - r,
             None => 0,
-        }
+        };
+        res as u32
     }
 
     pub fn append_readable<T: Pod>(&mut self, buf: &'a T) -> Result<()> {
@@ -276,7 +283,7 @@ impl<'a, const N: usize> LocalSgList<'a, N> {
                 return Err(EFBIG);
             }
             tail.sg_segs = self.segs[start..].as_mut_ptr();
-            tail.sg_maxseg = (self.segs.len() - start) as u32;
+            tail.sg_maxseg = (self.segs.len() - start) as SgListSegSize;
             &raw mut tail
         } else {
             &raw mut self.sg
