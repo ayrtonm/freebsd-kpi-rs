@@ -165,6 +165,12 @@ impl<T, M: Malloc> Default for LinkedList<T, M> {
 unsafe impl<T: Sync, M: Malloc> Sync for LinkedList<T, M> {}
 unsafe impl<T: Send, M: Malloc> Send for LinkedList<T, M> {}
 
+impl<T, M: Malloc> Drop for LinkedList<T, M> {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
 impl<T, M: Malloc> LinkedList<T, M> {
     pub const fn new() -> Self {
         Self {
@@ -179,7 +185,27 @@ impl<T, M: Malloc> LinkedList<T, M> {
         self.len
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    pub fn clear(&mut self) {
+        while self.pop_front().is_some() {}
+    }
+
+    pub fn front_mut(&mut self) -> Option<&mut T> {
+        self.head_as_mut().map(|node| &mut node.elt)
+    }
+
+    pub fn back_mut(&mut self) -> Option<&mut T> {
+        self.tail_as_mut().map(|node| &mut node.elt)
+    }
+
     pub fn iter(&self) -> Iter<'_, T> {
+        self.into_iter()
+    }
+
+    pub fn iter_mut(&mut self) -> IterMut<'_, T> {
         self.into_iter()
     }
 
@@ -449,6 +475,35 @@ impl<'a, T, M: Malloc> CursorMut<'a, T, M> {
     }
 }
 
+pub struct IterMut<'a, T> {
+    next: Option<NonNull<Node<T>>>,
+    _marker: PhantomData<&'a mut T>,
+}
+
+impl<'a, T> Iterator for IterMut<'a, T> {
+    type Item = &'a mut T;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.next.map(|node| unsafe {
+            let node = &mut *node.as_ptr();
+            self.next = node.next;
+            &mut node.elt
+        })
+    }
+}
+
+impl<'a, T, M: Malloc> IntoIterator for &'a mut LinkedList<T, M> {
+    type Item = &'a mut T;
+    type IntoIter = IterMut<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        IterMut {
+            next: self.head,
+            _marker: PhantomData,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 struct Node<T> {
     next: Option<NonNull<Node<T>>>,
@@ -538,6 +593,24 @@ mod tests {
         assert_eq!(list.pop_front(), Some(0));
         assert_eq!(list.pop_front(), None);
         assert_eq!(list.len(), 0);
+    }
+
+    #[test]
+    fn linked_list_iter_mut() {
+        let mut list: LinkedList<u32, M_DEVBUF> = LinkedList::new();
+        assert!(list.is_empty());
+        for i in 0..3 {
+            list.push_back(i, M_WAITOK);
+        }
+        for x in list.iter_mut() {
+            *x *= 10;
+        }
+        *list.front_mut().unwrap() += 1;
+        *list.back_mut().unwrap() += 2;
+        assert_eq!(list.iter().copied().sum::<u32>(), 33);
+        list.clear();
+        assert!(list.is_empty());
+        list.push_back(7, M_WAITOK);
     }
 
     #[test]
