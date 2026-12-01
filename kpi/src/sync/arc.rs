@@ -110,6 +110,10 @@ impl<T, M: Malloc> Arc<T, M> {
         }
     }
 
+    pub fn ptr_eq(t: &Self, other: &Self) -> bool {
+        t.0 == other.0
+    }
+
     #[cfg(test)]
     pub(crate) fn snapshot_refcount(&self) -> u_int {
         let inner_ptr = Ptr::as_raw(self);
