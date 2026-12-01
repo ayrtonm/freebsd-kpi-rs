@@ -289,62 +289,17 @@ impl<T, M: Malloc> LinkedList<T, M> {
     }
 
     /// Retains only the elements specified by the predicate.
-    pub fn retain<F>(&mut self, mut filter: F)
+    pub fn retain<F>(&mut self, mut f: F)
     where
-        F: FnMut(&mut T) -> bool,
+        F: FnMut(&T) -> bool,
     {
-        // Handle no element case
-        if self.head.is_none() && self.tail.is_none() {
-            return;
-        }
-        // Handle single element case
-        if self.head.unwrap() == self.tail.unwrap() {
-            let keep = filter(&mut self.head_as_mut().unwrap().elt);
-            if !keep {
-                // Recreate the Box so it gets dropped (i.e. freed)
-                let _boxed_node: Box<Node<T>, M> =
-                    unsafe { Box::from_raw(self.head.unwrap().as_ptr()) };
-                self.len -= 1;
-                self.head = None;
-                self.tail = None;
-                return;
-            }
-            return;
-        }
-        // Handle two or more element case
-        let mut cur_node = self.head;
-        let mut prev_node: Option<NonNull<Node<T>>> = None;
-        // TODO: Why was I reading this initially??
-        let mut next_node; // = self.head_as_mut().unwrap().next;
-
-        while let Some(mut cur) = cur_node {
-            next_node = unsafe { cur.as_ref().next };
-            let keep = filter(unsafe { &mut cur.as_mut().elt });
-            if !keep {
-                self.len -= 1;
-                // Recreate the Box so it gets dropped (i.e. freed)
-                let _boxed_node: Box<Node<T>, M> = unsafe { Box::from_raw(cur.as_ptr()) };
-                if let Some(mut prev) = prev_node {
-                    unsafe {
-                        prev.as_mut().next = next_node;
-                    }
-                };
-                if cur_node == self.head {
-                    self.head = next_node;
-                }
-                if cur_node == self.tail {
-                    self.tail = prev_node;
-                    return;
-                }
-                if let Some(mut next) = next_node {
-                    unsafe {
-                        next.as_mut().prev = prev_node;
-                    }
-                };
+        let mut cursor = self.cursor_front_mut();
+        while let Some(elt) = cursor.current() {
+            if f(elt) {
+                cursor.move_next();
             } else {
-                prev_node = cur_node;
+                cursor.remove_current();
             }
-            cur_node = next_node;
         }
     }
 }
