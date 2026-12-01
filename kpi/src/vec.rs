@@ -172,16 +172,17 @@ impl<T, M: Malloc> Vec<T, M> {
     }
 
     /// Appends `value` returning `Some(value)` if there is not enough space to do so without resizing.
-    pub fn push(&mut self, value: T) -> Option<T> {
+    pub fn push_within_capacity(&mut self, value: T) -> core::result::Result<&mut T, T> {
         if self.len < self.capacity {
-            unsafe {
+            let res_ptr = unsafe {
                 let next_ptr = self.as_mut_ptr().add(self.len);
                 write(next_ptr, value);
-            }
+                next_ptr
+            };
             self.len += 1;
-            None
+            Ok(unsafe { &mut *res_ptr })
         } else {
-            Some(value)
+            Err(value)
         }
     }
 
@@ -227,7 +228,8 @@ impl<T: Copy, M: Malloc> Vec<T, M> {
 
     pub fn fill_to_capacity(&mut self, value: T) {
         while self.len < self.capacity {
-            self.push(value);
+            // Should not panic since len < capacity
+            assert!(self.push_within_capacity(value).is_ok());
         }
     }
 }
@@ -325,8 +327,8 @@ impl<T, M: Malloc> VecDeque<T, M> {
         }
     }
 
-    pub fn push_back(&mut self, value: T) -> Option<T> {
-        self.vec.push(value)
+    pub fn push_back(&mut self, value: T) -> core::result::Result<&mut T, T> {
+        self.vec.push_within_capacity(value)
     }
 
     pub fn pop_front(&mut self) -> Option<T> {
@@ -352,25 +354,25 @@ mod tests {
     #[test]
     fn small_vec() {
         let mut x: Vec<(u32, LoudDrop)> = Vec::try_with_capacity(3, M_DEVBUF, M_NOWAIT).unwrap();
-        x.push((1, LoudDrop));
-        x.push((2, LoudDrop));
+        let _ = x.push_within_capacity((1, LoudDrop));
+        let _ = x.push_within_capacity((2, LoudDrop));
     }
 
     #[test]
-    fn push_pop() {
+    fn push_within_capacity_pop() {
         let mut x: Vec<&'static CStr> = Vec::new();
         assert_eq!(x.len(), 0);
         assert_eq!(x.capacity(), 0);
         x.try_reserve(5, M_WAITOK).unwrap();
         assert_eq!(x.len(), 0);
         assert_eq!(x.capacity(), 5);
-        x.push(c"hello");
+        let _ = x.push_within_capacity(c"hello");
         assert_eq!(x.len(), 1);
         assert_eq!(x.capacity(), 5);
-        x.push(c"world");
-        x.push(c"this");
-        x.push(c"is");
-        x.push(c"reversed");
+        let _ = x.push_within_capacity(c"world");
+        let _ = x.push_within_capacity(c"this");
+        let _ = x.push_within_capacity(c"is");
+        let _ = x.push_within_capacity(c"reversed");
         assert_eq!(x.pop(), Some(c"reversed"));
         assert_eq!(x.len(), 4);
         assert_eq!(x.capacity(), 5);

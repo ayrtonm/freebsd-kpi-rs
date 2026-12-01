@@ -147,9 +147,9 @@ impl<M: Malloc> CString<M> {
     pub fn try_new(msg: &CStr, mtype: M, flags: MallocFlags) -> Result<Self> {
         let mut buf = Vec::try_with_capacity(msg.to_bytes().len() + 1, mtype, flags).unwrap();
         for &b in msg.to_bytes() {
-            buf.push(b);
+            buf.push_within_capacity(b).map_err(|_| EDOOFUS)?;
         }
-        buf.push(0);
+        buf.push_within_capacity(0).map_err(|_| EDOOFUS)?;
         Ok(Self(buf))
     }
 }
@@ -166,14 +166,14 @@ impl<M: Malloc> CString<M> {
                 *null_byte = b;
             }
             None => {
-                let res = self.0.push(b);
-                if res.is_some() {
+                let res = self.0.push_within_capacity(b);
+                if res.is_err() {
                     return Err(ENOBUFS);
                 }
             }
         }
-        let res = self.0.push(0);
-        if res.is_some() {
+        let res = self.0.push_within_capacity(0);
+        if res.is_err() {
             return Err(ENOBUFS);
         }
 
@@ -186,7 +186,7 @@ impl<M: Malloc> CString<M> {
                 return;
             }
         }
-        assert!(self.0.push(0).is_none());
+        assert!(self.0.push_within_capacity(0).is_ok());
     }
 
     pub fn push_c_str(&mut self, other: &CStr) -> usize {
