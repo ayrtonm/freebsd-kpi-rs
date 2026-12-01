@@ -86,7 +86,7 @@ impl<T, M: Malloc> Vec<T, M> {
         self.ptr.as_ptr()
     }
 
-    pub const fn as_mut_ptr(&self) -> *mut T {
+    pub const fn as_mut_ptr(&mut self) -> *mut T {
         self.ptr.as_ptr()
     }
 
@@ -119,6 +119,9 @@ impl<T, M: Malloc> Vec<T, M> {
         if flags.contains(M_NOWAIT) && flags.contains(M_WAITOK) {
             return Err(EDOOFUS);
         };
+        if capacity == 0 {
+            return Ok(Self::new());
+        }
 
         let layout = Layout::array::<T>(capacity).unwrap();
 
@@ -142,31 +145,16 @@ impl<T, M: Malloc> Vec<T, M> {
         if self.capacity >= new_capacity {
             return Ok(());
         }
-        if self.capacity == 0 {
-            let new_vec = Self::try_with_capacity(additional, M::malloc_kind(), flags)?;
-            let _old_vec = replace(self, new_vec);
-            // _old_vec gets dropped but since it had capacity 0 that's a no-op
-            return Ok(());
-        }
+        self.try_set_capacity(new_capacity, flags)
+    }
 
-        let layout = Layout::array::<T>(new_capacity).unwrap();
-
-        let void_ptr = unsafe {
-            realloc(
-                self.ptr.as_ptr().cast::<c_void>(),
-                layout.size(),
-                M::malloc_type(),
-                flags,
-            )
-        };
-        match NonNull::new(void_ptr) {
-            Some(nonnull_void_ptr) => {
-                self.ptr = nonnull_void_ptr.cast::<T>();
-                self.capacity = new_capacity;
-                Ok(())
-            }
-            None => Err(ENOMEM),
-        }
+    fn try_set_capacity(&mut self, capacity: usize, flags: MallocFlags) -> Result<()> {
+        let mut new_vec = Self::try_with_capacity(capacity, M::malloc_kind(), flags)?;
+        unsafe { ptr::copy_nonoverlapping(self.as_ptr(), new_vec.as_mut_ptr(), self.len) };
+        new_vec.len = self.len;
+        self.len = 0;
+        let _old_vec = replace(self, new_vec);
+        Ok(())
     }
 
     /// Shrinks the capacity of the vector to match its length.
@@ -180,31 +168,7 @@ impl<T, M: Malloc> Vec<T, M> {
         if self.capacity == self.len {
             return Ok(());
         }
-        if self.len == 0 {
-            unsafe { free(self.as_mut_ptr().cast::<c_void>(), M::malloc_type()) };
-            self.ptr = NonNull::dangling();
-            self.capacity = 0;
-            return Ok(());
-        }
-
-        let layout = Layout::array::<T>(self.len).unwrap();
-
-        let void_ptr = unsafe {
-            realloc(
-                self.ptr.as_ptr().cast::<c_void>(),
-                layout.size(),
-                M::malloc_type(),
-                flags,
-            )
-        };
-        match NonNull::new(void_ptr) {
-            Some(nonnull_void_ptr) => {
-                self.ptr = nonnull_void_ptr.cast::<T>();
-                self.capacity = self.len;
-                Ok(())
-            }
-            None => Err(ENOMEM),
-        }
+        self.try_set_capacity(self.len, flags)
     }
 
     /// Appends `value` returning `Some(value)` if there is not enough space to do so without resizing.
@@ -330,13 +294,16 @@ impl<T, M: Malloc> Drop for VecDeque<T, M> {
                 drop_in_place(self.vec.as_mut_ptr().add(n));
             }
         }
+        if self.vec.capacity == 0 {
+            return;
+        }
         unsafe { free(self.vec.as_mut_ptr().cast::<c_void>(), M::malloc_type()) }
     }
 }
 
 impl<T: Debug, M: Malloc> Debug for VecDeque<T, M> {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        Debug::fmt(&self.vec, f)
+        Debug::fmt(&self.vec[self.head..], f)
     }
 }
 
