@@ -37,7 +37,7 @@ use core::marker::PhantomData;
 use core::mem::{forget, size_of};
 use core::ops::{Deref, DerefMut};
 use core::pin::Pin;
-use core::ptr::{NonNull, drop_in_place};
+use core::ptr::{NonNull, drop_in_place, read};
 use core::{fmt, slice};
 
 /// A pointer to something on the heap.
@@ -221,6 +221,73 @@ impl<T, M: Malloc> LinkedList<T, M> {
         };
     }
 
+    pub fn push_back_mut(&mut self, elt: T, flags: MallocFlags) -> &mut T {
+        self.push_back(elt, flags);
+        &mut self.tail_as_mut().unwrap().elt
+    }
+
+    pub fn push_front_mut(&mut self, elt: T, flags: MallocFlags) -> &mut T {
+        self.push_front(elt, flags);
+        &mut self.head_as_mut().unwrap().elt
+    }
+
+    pub fn pop_back(&mut self) -> Option<T> {
+        self.tail.map(|node| unsafe { self.unlink_node(node) })
+    }
+
+    pub fn pop_front(&mut self) -> Option<T> {
+        self.head.map(|node| unsafe { self.unlink_node(node) })
+    }
+
+    pub fn cursor_front(&self) -> Cursor<'_, T, M> {
+        Cursor {
+            index: 0,
+            current: self.head,
+            list: self,
+        }
+    }
+
+    pub fn cursor_back(&self) -> Cursor<'_, T, M> {
+        Cursor {
+            index: self.len.saturating_sub(1),
+            current: self.tail,
+            list: self,
+        }
+    }
+
+    pub fn cursor_front_mut(&mut self) -> CursorMut<'_, T, M> {
+        CursorMut {
+            index: 0,
+            current: self.head,
+            list: self,
+        }
+    }
+
+    pub fn cursor_back_mut(&mut self) -> CursorMut<'_, T, M> {
+        CursorMut {
+            index: self.len.saturating_sub(1),
+            current: self.tail,
+            list: self,
+        }
+    }
+
+    unsafe fn unlink_node(&mut self, node: NonNull<Node<T>>) -> T {
+        let node_ptr = node.as_ptr();
+        let (prev, next) = unsafe { ((*node_ptr).prev, (*node_ptr).next) };
+        match prev {
+            Some(mut prev) => unsafe { prev.as_mut().next = next },
+            None => self.head = next,
+        }
+        match next {
+            Some(mut next) => unsafe { next.as_mut().prev = prev },
+            None => self.tail = prev,
+        }
+        self.len -= 1;
+        let elt = unsafe { read(&raw const (*node_ptr).elt) };
+        unsafe { free(node_ptr.cast::<c_void>(), M::malloc_type()) };
+        elt
+    }
+
     /// Retains only the elements specified by the predicate.
     pub fn retain<F>(&mut self, mut filter: F)
     where
@@ -311,6 +378,122 @@ impl<'a, T, M: Malloc> IntoIterator for &'a LinkedList<T, M> {
     }
 }
 
+pub struct Cursor<'a, T, M: Malloc = M_DEVBUF> {
+    index: usize,
+    current: Option<NonNull<Node<T>>>,
+    list: &'a LinkedList<T, M>,
+}
+
+impl<'a, T, M: Malloc> Cursor<'a, T, M> {
+    pub fn index(&self) -> Option<usize> {
+        self.current.map(|_| self.index)
+    }
+
+    pub fn move_next(&mut self) {
+        match self.current {
+            Some(node) => {
+                self.current = unsafe { node.as_ref().next };
+                self.index += 1;
+            }
+            None => {
+                self.current = self.list.head;
+                self.index = 0;
+            }
+        }
+    }
+
+    pub fn move_prev(&mut self) {
+        match self.current {
+            Some(node) => {
+                self.current = unsafe { node.as_ref().prev };
+                self.index = self.index.checked_sub(1).unwrap_or(self.list.len);
+            }
+            None => {
+                self.current = self.list.tail;
+                self.index = self.list.len.saturating_sub(1);
+            }
+        }
+    }
+
+    pub fn current(&self) -> Option<&'a T> {
+        self.current.map(|node| unsafe { &(*node.as_ptr()).elt })
+    }
+
+    pub fn peek_next(&self) -> Option<&'a T> {
+        let next = match self.current {
+            Some(node) => unsafe { node.as_ref().next },
+            None => self.list.head,
+        };
+        next.map(|node| unsafe { &(*node.as_ptr()).elt })
+    }
+
+    pub fn peek_prev(&self) -> Option<&'a T> {
+        let prev = match self.current {
+            Some(node) => unsafe { node.as_ref().prev },
+            None => self.list.tail,
+        };
+        prev.map(|node| unsafe { &(*node.as_ptr()).elt })
+    }
+}
+
+pub struct CursorMut<'a, T, M: Malloc = M_DEVBUF> {
+    index: usize,
+    current: Option<NonNull<Node<T>>>,
+    list: &'a mut LinkedList<T, M>,
+}
+
+impl<'a, T, M: Malloc> CursorMut<'a, T, M> {
+    pub fn index(&self) -> Option<usize> {
+        self.as_cursor().index()
+    }
+
+    pub fn move_next(&mut self) {
+        let mut cursor = self.as_cursor();
+        cursor.move_next();
+        (self.current, self.index) = (cursor.current, cursor.index);
+    }
+
+    pub fn move_prev(&mut self) {
+        let mut cursor = self.as_cursor();
+        cursor.move_prev();
+        (self.current, self.index) = (cursor.current, cursor.index);
+    }
+
+    pub fn current(&mut self) -> Option<&mut T> {
+        self.current.map(|node| unsafe { &mut (*node.as_ptr()).elt })
+    }
+
+    pub fn peek_next(&mut self) -> Option<&mut T> {
+        let next = match self.current {
+            Some(node) => unsafe { node.as_ref().next },
+            None => self.list.head,
+        };
+        next.map(|node| unsafe { &mut (*node.as_ptr()).elt })
+    }
+
+    pub fn peek_prev(&mut self) -> Option<&mut T> {
+        let prev = match self.current {
+            Some(node) => unsafe { node.as_ref().prev },
+            None => self.list.tail,
+        };
+        prev.map(|node| unsafe { &mut (*node.as_ptr()).elt })
+    }
+
+    pub fn as_cursor(&self) -> Cursor<'_, T, M> {
+        Cursor {
+            index: self.index,
+            current: self.current,
+            list: self.list,
+        }
+    }
+
+    pub fn remove_current(&mut self) -> Option<T> {
+        let node = self.current?;
+        self.current = unsafe { node.as_ref().next };
+        Some(unsafe { self.list.unlink_node(node) })
+    }
+}
+
 #[derive(Debug, Default)]
 struct Node<T> {
     next: Option<NonNull<Node<T>>>,
@@ -367,6 +550,38 @@ mod tests {
         list.push_back(1u32, M_WAITOK);
         assert_eq!(list.len(), 1);
         list.retain(|_| false);
+        assert_eq!(list.len(), 0);
+    }
+
+    #[test]
+    fn linked_list_cursor() {
+        let mut list: LinkedList<u32, M_DEVBUF> = LinkedList::new();
+        for i in 0..5 {
+            list.push_back(i, M_WAITOK);
+        }
+        *list.push_front_mut(9, M_WAITOK) += 1;
+        assert_eq!(list.pop_front(), Some(10));
+        let mut cur = list.cursor_front_mut();
+        while let Some(x) = cur.current() {
+            if *x % 2 == 1 {
+                cur.remove_current();
+            } else {
+                cur.move_next();
+            }
+        }
+        assert_eq!(cur.index(), None);
+        assert_eq!(cur.peek_prev(), Some(&mut 4));
+        let mut cur = list.cursor_back();
+        assert_eq!((cur.index(), cur.current()), (Some(2), Some(&4)));
+        cur.move_prev();
+        cur.move_prev();
+        assert_eq!((cur.index(), cur.current()), (Some(0), Some(&0)));
+        cur.move_prev();
+        assert_eq!((cur.index(), cur.peek_next()), (None, Some(&0)));
+        assert_eq!(list.pop_back(), Some(4));
+        assert_eq!(list.pop_back(), Some(2));
+        assert_eq!(list.pop_front(), Some(0));
+        assert_eq!(list.pop_front(), None);
         assert_eq!(list.len(), 0);
     }
 
