@@ -96,7 +96,7 @@ impl CDevSw for EchoDev {
         }
 
         let todo = min(uio.uio_resid(), state.valid);
-        let res = uiomove_read(&mut state.buf[..todo], uio);
+        let res = uiomove_read(&state.buf[..todo], uio);
         if res.is_ok() {
             /* Wakeup any waiting writers. */
             if state.valid == state.buf.len() {
@@ -145,8 +145,9 @@ impl CDevSw for EchoDev {
                 }
             }
 
-            let todo = min(uio.uio_resid(), state.buf.len() - state.valid);
-            res = uiomove_write(&state.buf[state.valid..state.valid + todo], uio);
+            let valid = state.valid;
+            let todo = min(uio.uio_resid(), state.buf.len() - valid);
+            res = uiomove_write(&mut state.buf[valid..valid + todo], uio);
             if res.is_ok() {
                 /* Wakeup any waiting readers. */
                 if state.valid == 0 {
@@ -154,6 +155,8 @@ impl CDevSw for EchoDev {
                 }
                 state.valid += todo;
                 // selwakeup()
+            } else {
+                break;
             }
         }
         sx_xunlock(state);

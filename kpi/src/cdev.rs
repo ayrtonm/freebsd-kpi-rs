@@ -311,13 +311,14 @@ pub mod wrappers {
         Ok(())
     }
 
-    pub fn uiomove_read(buf: &mut [u8], uio_ref: &Uio) -> Result<()> {
-        if uio_ref.is_buffer_to_iov() {
+    /// Calls `uiomove` from the kernel buffer `buf` to an iovec
+    pub fn uiomove_read(buf: &[u8], uio_ref: &Uio) -> Result<()> {
+        if uio_ref.is_iov_to_buffer() {
             return Err(EDOOFUS);
         }
         let res = unsafe {
             bindings::uiomove(
-                buf.as_mut_ptr().cast::<c_void>(),
+                buf.as_ptr().cast_mut().cast::<c_void>(),
                 buf.len() as i32,
                 uio_ref.as_ptr(),
             )
@@ -329,13 +330,14 @@ pub mod wrappers {
         }
     }
 
-    pub fn uiomove_write(buf: &[u8], uio_ref: &Uio) -> Result<()> {
-        if uio_ref.is_iov_to_buffer() {
+    /// Calls `uiomove` from an iover to the kernel buffer `buf`
+    pub fn uiomove_write(buf: &mut [u8], uio_ref: &Uio) -> Result<()> {
+        if uio_ref.is_buffer_to_iov() {
             return Err(EDOOFUS);
         }
         let res = unsafe {
             bindings::uiomove(
-                buf.as_ptr().cast_mut().cast::<c_void>(),
+                buf.as_mut_ptr().cast::<c_void>(),
                 buf.len() as i32,
                 uio_ref.as_ptr(),
             )
