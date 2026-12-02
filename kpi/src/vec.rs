@@ -35,7 +35,7 @@ use core::alloc::Layout;
 use core::ffi::c_void;
 use core::fmt::{Debug, Formatter};
 use core::marker::PhantomData;
-use core::mem::{ManuallyDrop, forget, replace};
+use core::mem::{forget, replace};
 use core::ops::{Deref, DerefMut};
 use core::ptr::{NonNull, drop_in_place, read, write};
 use core::{fmt, ptr, slice};
@@ -286,61 +286,74 @@ unsafe impl<T: Send, M: Malloc> Send for Vec<T, M> {}
 
 pub struct VecDeque<T, M: Malloc = M_DEVBUF> {
     head: usize,
-    vec: ManuallyDrop<Vec<T, M>>,
+    len: usize,
+    buf: Vec<T, M>,
 }
 
 impl<T, M: Malloc> Drop for VecDeque<T, M> {
     fn drop(&mut self) {
-        for n in self.head..self.vec.len {
-            unsafe {
-                drop_in_place(self.vec.as_mut_ptr().add(n));
-            }
-        }
-        if self.vec.capacity == 0 {
-            return;
-        }
-        unsafe { free(self.vec.as_mut_ptr().cast::<c_void>(), M::malloc_type()) }
+        while self.pop_front().is_some() {}
     }
 }
 
 impl<T: Debug, M: Malloc> Debug for VecDeque<T, M> {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        Debug::fmt(&self.vec[self.head..], f)
+        let iter = (0..self.len).map(|i| {
+            let slot = self.slot(i);
+            let ptr = unsafe { self.buf.as_ptr().add(slot) };
+            unsafe { & *ptr }
+        });
+        f.debug_list().entries(iter).finish()
     }
 }
-
-unsafe impl<T: Sync, M: Malloc> Sync for VecDeque<T, M> {}
-unsafe impl<T: Send, M: Malloc> Send for VecDeque<T, M> {}
 
 impl<T, M: Malloc> VecDeque<T, M> {
     pub const fn new() -> Self {
         Self {
             head: 0,
-            vec: ManuallyDrop::new(Vec::new()),
+            len: 0,
+            buf: Vec::new(),
         }
     }
 
     pub fn with_capacity(capacity: usize, mtype: M, flags: MallocFlags) -> Self {
         Self {
             head: 0,
-            vec: ManuallyDrop::new(Vec::with_capacity(capacity, mtype, flags)),
+            len: 0,
+            buf: Vec::with_capacity(capacity, mtype, flags),
         }
+    }
+
+    fn slot(&self, idx: usize) -> usize {
+        (self.head + idx) % self.buf.capacity
+    }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
 
     pub fn push_back(&mut self, value: T) -> core::result::Result<&mut T, T> {
-        self.vec.push_within_capacity(value)
+        if self.len == self.buf.capacity {
+            return Err(value)
+        }
+        let slot = self.slot(self.len);
+        let slot_ptr = unsafe { self.buf.as_mut_ptr().add(slot) };
+        unsafe { write(slot_ptr, value) };
+        self.len += 1;
+        Ok(unsafe { &mut *slot_ptr })
     }
 
     pub fn pop_front(&mut self) -> Option<T> {
-        if self.head == self.vec.len {
+        if self.len == 0 {
             return None;
         }
-        let res = unsafe { read(self.vec.as_ptr().add(self.head)) };
-        self.head += 1;
-        if self.head == self.vec.len {
-            self.head = 0;
-            self.vec.len = 0;
-        }
+        let res = unsafe { read(self.buf.as_ptr().add(self.head)) };
+        self.head = self.slot(1);
+        self.len -= 1;
         Some(res)
     }
 }
