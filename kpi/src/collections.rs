@@ -173,7 +173,7 @@ impl SgList {
     pub fn new(nsegs: usize, flags: MallocFlags) -> Result<Self> {
         let list = unsafe { bindings::sglist_alloc(nsegs.try_into().unwrap(), flags.0) };
         if list.is_null() {
-            return Err(ENOMEM);
+            return Err(ENULLPTR);
         }
         let list = AtomicPtr::new(list);
         Ok(Self { list })
