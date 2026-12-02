@@ -289,15 +289,14 @@ macro_rules! err_codes {
             use crate::{bindings, ErrCode};
 
             const _: () = {
-                // out of an abundance of caution justify the new_unchecked below
                 $(assert!(bindings::$name != 0);)*
-                $(assert!(bindings::$name != i32::MIN);)*
-                $(assert!(bindings::$name != i32::MIN + 1);)*
+                $(assert!(bindings::$name != i32::MAX - 1);)*
+                $(assert!(bindings::$name != i32::MAX - 2);)*
             };
             $(pub const $name: ErrCode = ErrCode(NonZeroI32::new(bindings::$name).unwrap());)*
             // TODO: make overlap checking less error-prone before adding more KPI crate errors
-            pub const ENULLPTR: ErrCode = ErrCode(NonZeroI32::new(i32::MIN).unwrap());
-            pub const EBADFFI: ErrCode = ErrCode(NonZeroI32::new(i32::MIN + 1).unwrap());
+            pub const ENULLPTR: ErrCode = ErrCode(NonZeroI32::new(i32::MAX - 1).unwrap());
+            pub const EBADFFI: ErrCode = ErrCode(NonZeroI32::new(i32::MAX - 2).unwrap());
         }
 
         impl AsCType<c_int> for () {
@@ -351,7 +350,7 @@ macro_rules! err_codes {
                     // Map KPI error code values to the respective enum variants
                     $(bindings::$name => err_codes::$name,)*
                     // Map ENULLPTR to itself in case an error code gets round-tripped
-                    i32::MIN => err_codes::ENULLPTR,
+                    val if val == i32::MAX - 1 => err_codes::ENULLPTR,
                     // Map anything else to EBADFFI
                     _ => err_codes::EBADFFI,
                 }
