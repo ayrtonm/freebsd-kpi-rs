@@ -1,19 +1,14 @@
-# This makefile is now included twice. First it's included directly by the module makefile. That
-# executes the first branch of this .if which includes bsd.kmod.mk. The patches in this repo then
-# get bsd.kmod.mk to include this makefile again which executes the second branch here. That's what
-# actually defines the rust build rules. ...it's convoluted, but as long as the build system needs
-# to be patched it might be the best way to make sure there are obvious build errors if a developer
-# forgets to patch the build system. Previously forgetting to patch the build system would just
-# produce kernel modules from the .c files and silently ignore RUST_SRCS. Fortunately this nonsense
-# is only temporarily needed for modules since the rest of the kernel goes through config(8).
+# Module makefiles include this in place of <bsd.kmod.mk>. The rust objects are linked into the
+# module through BLOB_OBJS so kmod.mk does not need to be patched. A kmod.mk with the
+# rust_mk_integration.diff hunk applied includes this file again; that second inclusion does nothing.
 .if !defined(__KLD_SHARED)
 
-.include <bsd.kmod.mk>
-.if !empty(RUST_SRCS) && !defined(RUST_OBJS)
-.error Tried building a rust module but RUST_OBJS is not defined. Did you apply patches/rust_mk_integration.diff?
-.endif
+# kmod.mk expands BLOB_OBJS in the link dependency while it's parsed so these must be set before
+# including it. They match RUSTROOT_A and BINDGEN_GENERATED_SRC in kern.rust.mk.
+_RUST_KMOD_OBJS=	rustroot.a bindgen_inlines.o
+BLOB_OBJS+=	${_RUST_KMOD_OBJS}
 
-.else
+.include <bsd.kmod.mk>
 
 # Override variables that are kernel-specific. These must be set before including kern.rust.mk.
 RUST_MAKEFILE=	${SRCTOP}/sys/rust/kmod.rust.mk
@@ -28,7 +23,11 @@ lib${_rs:R}.rlib: ${_rs} ${RUST_MAKEFILE}
 
 .include "${SYSDIR}/rust/kern.rust.mk"
 
-_RUST_LOCAL_FILES=	${RLIBS} ${RUSTROOT_OBJS} ${RUSTROOT_RS} ${BINDINGS_RS} \
+# RUST_OBJS is how the kernel build links the rust objects. Modules use BLOB_OBJS instead, and an
+# empty RUST_OBJS keeps a patched kmod.mk from linking them a second time through OBJS.
+RUST_OBJS=
+
+_RUST_LOCAL_FILES=	${RLIBS} ${_RUST_KMOD_OBJS} ${RUSTROOT_RS} ${BINDINGS_RS} \
 	${BINDGEN_GENERATED_SRC} ${BINDGEN_DEPS} ${RUST_KPI}
 # Don't let `make clean` in a module remove the kernel build's sysroot
 .if !defined(KERNBUILDDIR)
