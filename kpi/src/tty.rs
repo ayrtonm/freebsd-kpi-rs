@@ -106,6 +106,12 @@ macro_rules! println {
 macro_rules! device_print {
     ($dev:expr, $($args:tt)*) => {
         {
+            #[cfg(not(feature = "std"))]
+            unsafe {
+                use $crate::tty::DebugDevice;
+                let dev = ($dev).as_device_t();
+                bindings::device_printf(dev, c"".as_ptr());
+            }
             <$crate::tty::TTY as core::fmt::Write>::write_fmt(
                 &mut $crate::tty::TTY,
                 format_args!($($args)*)
@@ -118,16 +124,7 @@ macro_rules! device_print {
 macro_rules! device_println {
     ($dev:expr, $($args:tt)*) => {
         {
-            #[cfg(not(feature = "std"))]
-            unsafe {
-                use $crate::tty::DebugDevice;
-                let dev = ($dev).as_device_t();
-                bindings::device_printf(dev, c"".as_ptr());
-            }
-            <$crate::tty::TTY as core::fmt::Write>::write_fmt(
-                &mut $crate::tty::TTY,
-                format_args!($($args)*)
-            ).ok();
+            $crate::device_print!($dev, $($args)*);
             unsafe { core::hint::black_box(bindings::printf(c"\n".as_ptr())); }
         }
     };
