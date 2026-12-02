@@ -93,6 +93,15 @@ BINDGEN_DEFINES= \
 
 .endif
 
+FREEBSD_VERSION!= awk '/^\#define[[:space:]]+__FreeBSD_version/ {print $$3}' ${SYSDIR:U${S}}/sys/param.h
+.if ${FREEBSD_VERSION} >= 1600000
+RUSTFLAGS+= --cfg 'feature="freebsd_main"'
+.elif ${FREEBSD_VERSION} >= 1500000
+RUSTFLAGS+= --cfg 'feature="freebsd_15"'
+.else
+.error Only FreeBSD 15.1 and tip of tree are supported
+.endif
+
 BINDGEN_DEPS= bindgen.d
 BINDGEN_GENERATED_SRC= bindgen_inlines.c
 CWARNFLAGS.${BINDGEN_GENERATED_SRC}+= -Wno-duplicate-decl-specifier -Wno-incompatible-pointer-types-discards-qualifiers
