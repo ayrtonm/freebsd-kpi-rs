@@ -37,7 +37,7 @@ use core::marker::PhantomPinned;
 use core::mem::transmute;
 use core::pin::Pin;
 use core::ptr::null_mut;
-use core::sync::atomic::{AtomicUsize, Ordering};
+use core::sync::atomic::Ordering;
 
 #[cfg(feature = "intrng")]
 mod intrng;

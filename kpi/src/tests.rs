@@ -382,26 +382,8 @@ mod unmangled_fns {
     }
 
     #[unsafe(no_mangle)]
-    extern "C" fn device_claim_softc(_dev: device_t) {}
-
-    #[unsafe(no_mangle)]
     extern "C" fn device_get_softc(dev: device_t) -> *mut c_void {
         test_dev(dev).softc
-    }
-
-    #[unsafe(no_mangle)]
-    extern "C" fn device_free_softc(sc: *mut c_void) {
-        // Assuming the first field is a device_t, dereference it
-        let dev = unsafe { *sc.cast::<device_t>() };
-        let driver = test_dev(dev).assigned_driver.unwrap();
-        // Reconstitute the Vec<u8> to free the memory when it gets dropped
-        let _softc = unsafe {
-            Vec::<u8>::from_raw_parts(
-                test_dev(dev).softc.cast::<u8>(),
-                driver_t::get_softc_size(driver),
-                driver_t::get_softc_size(driver),
-            )
-        };
     }
 
     #[unsafe(no_mangle)]
@@ -501,9 +483,4 @@ define_stub_syms! {
     device_attach_desc
     device_detach_desc
     pic_setup_intr_desc
-    //refcount_release__extern
-    //refcount_init__extern
-    //refcount_load__extern
-    //refcount_acquire__extern
-    //device_free_softc
 }
