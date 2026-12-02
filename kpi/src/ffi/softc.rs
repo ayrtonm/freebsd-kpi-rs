@@ -345,15 +345,6 @@ impl<T: Refcounted> NullablePtr<T> {
         }
         Some(unsafe { Ptr::from_raw(old_ptr) })
     }
-
-    pub fn acquire_ptr(&self) -> Option<Ptr<T>> {
-        // TODO: Double check these orderings
-        let ptr = self.0.load(Ordering::Acquire);
-        if ptr.is_null() {
-            return None;
-        }
-        Some(unsafe { Ptr::from_raw(ptr) })
-    }
 }
 
 impl<T: Refcounted> Default for NullablePtr<T> {
