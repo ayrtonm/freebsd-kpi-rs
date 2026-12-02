@@ -324,7 +324,7 @@ unsafe impl<T: Refcounted + Sync + Send> Sync for Ptr<T> {}
 unsafe impl<T: Refcounted + Sync + Send> Send for Ptr<T> {}
 
 #[repr(C)]
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct NullablePtr<T: Refcounted>(pub(crate) AtomicPtr<T>);
 
 impl<T: Refcounted> NullablePtr<T> {
@@ -360,6 +360,12 @@ impl<T: Refcounted> NullablePtr<T> {
             return None;
         }
         Some(unsafe { Ptr::from_raw(ptr) })
+    }
+}
+
+impl<T: Refcounted> Default for NullablePtr<T> {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
