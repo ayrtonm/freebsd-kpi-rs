@@ -16,28 +16,17 @@ BINDGEN_VERSION= ${:!${BINDGEN} --version!}
 .warn unexpected bindgen version: ${BINDGEN_VERSION}, expected: ${BINDGEN_VERSION_EXPECT}
 .endif
 
-RUST_COMPILER_DIR= ${SRCTOP}/sys/rust/compiler
 RUSTC_BIN_INFO_CMD= ${RUSTC} --version --verbose
-# Figure out the rust repo commit hash that the host compiler was built from
-RUSTC_BIN_HASH= ${:!${RUSTC_BIN_INFO_CMD}!:[*]:C/.*commit-hash://:[@]:[1]}
 
 # Get the host rust compiler version
 RUSTC_BIN_VERSION= ${:!${RUSTC_BIN_INFO_CMD}!:[2]:R}
 
-# Check if the user cloned the rust repo into sys/rust/compiler
-.if !exists(${RUST_COMPILER_DIR})
-.error Did not find rust compiler repo in expected location. Run\
-	`git clone --depth 1 https://github.com/rust-lang/rust sys/rust/compiler` and checkout the\
-	required commit for the host rust compiler (${RUSTC_BIN_HASH}).
-.endif
-
-# Figure out the currently checked out rust repo commit
-RUSTC_REPO_HASH= ${:!${GIT_CMD} -C ${RUST_COMPILER_DIR} rev-parse HEAD!}
-
-# Check if the user checked out the correct rust repo commit for the host compiler
-.if ${RUSTC_BIN_HASH} != ${RUSTC_REPO_HASH}
-.error Rust compiler repo checkout does not match host rust compiler. Please run\
-	`git -C sys/rust/compiler fetch --depth 1 origin ${RUSTC_BIN_HASH} && git -C sys/rust/compiler checkout FETCH_HEAD`.
+# Library sources from the host compiler's rust-src component
+RUST_LIB_SRC!= ${RUSTC} --print sysroot
+RUST_LIB_SRC:= ${RUST_LIB_SRC}/lib/rustlib/src/rust/library
+.if !exists(${RUST_LIB_SRC}/core/src/lib.rs)
+.error Did not find rust-src for the host rust compiler in ${RUST_LIB_SRC}. Install it with\
+	`rustup component add rust-src`.
 .endif
 
 # crate-independent build flags
@@ -202,7 +191,7 @@ NORMAL_R= ${RLIB_RULE} ${RUST_KPI_FEATURES} -o ${.TARGET} ${.ALLSRC:[1]} \
 
 .for _sysroot _flags in ${_RUST_SYSROOTS}
 ${_sysroot}/${_RUST_CORE_RLIB}: ${RUST_MAKEFILE}
-	RUSTC_BOOTSTRAP=1 ${RUSTC} ${${_flags}} --crate-name core ${RUST_COMPILER_DIR}/library/core/src/lib.rs \
+	RUSTC_BOOTSTRAP=1 ${RUSTC} ${${_flags}} --crate-name core ${RUST_LIB_SRC}/core/src/lib.rs \
 		--crate-type rlib --out-dir ${.TARGET:H} \
 		-Cstrip=debuginfo -Zforce-unstable-if-unmarked
 
