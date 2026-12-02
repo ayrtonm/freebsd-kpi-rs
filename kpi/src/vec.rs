@@ -71,7 +71,7 @@ impl<T: Debug, M: Malloc> Debug for Vec<T, M> {
 impl<T, M: Malloc> Vec<T, M> {
     /// Constructs an empty `Vec<T>`.
     ///
-    /// This method does not allocate.
+    /// This method does not allocate since it does not take a `MallocFlags` argument.
     pub const fn new() -> Self {
         Self {
             ptr: NonNull::dangling(),
@@ -109,14 +109,15 @@ impl<T, M: Malloc> Vec<T, M> {
     }
 
     pub fn with_capacity(capacity: usize, mtype: M, flags: MallocFlags) -> Self {
-        assert!(flags.contains(M_WAITOK));
+        // Without this assert this would only panic under actual OOM which could be hard to repro
         assert!(!flags.contains(M_NOWAIT));
         Self::try_with_capacity(capacity, mtype, flags).unwrap()
     }
 
     /// Constructs an empty `Vec<T>` with *exactly* the specified capacity.
     pub fn try_with_capacity(capacity: usize, _mtype: M, flags: MallocFlags) -> Result<Self> {
-        if flags.contains(M_NOWAIT) && flags.contains(M_WAITOK) {
+        // Can't have these flags missing or both set
+        if flags.contains(M_NOWAIT) == flags.contains(M_WAITOK) {
             return Err(EDOOFUS);
         };
         if capacity == 0 {
@@ -159,7 +160,7 @@ impl<T, M: Malloc> Vec<T, M> {
 
     /// Shrinks the capacity of the vector to match its length.
     pub fn shrink_to_fit(&mut self, flags: MallocFlags) {
-        assert!(flags.contains(M_WAITOK));
+        // Without this assert this would only panic under actual OOM which could be hard to repro
         assert!(!flags.contains(M_NOWAIT));
         self.try_shrink_to_fit(flags).unwrap()
     }
@@ -195,6 +196,8 @@ impl<T, M: Malloc> Vec<T, M> {
     }
 
     pub fn into_boxed_slice(self, flags: MallocFlags) -> Box<[T], M> {
+        // Without this assert this would only panic under actual OOM which could be hard to repro
+        assert!(!flags.contains(M_NOWAIT));
         self.try_into_boxed_slice(flags).unwrap()
     }
 
@@ -324,6 +327,15 @@ impl<T, M: Malloc> VecDeque<T, M> {
         }
     }
 
+    pub fn try_with_capacity(capacity: usize, mtype: M, flags: MallocFlags) -> Result<Self> {
+        let buf = Vec::try_with_capacity(capacity, mtype, flags)?;
+        Ok(Self {
+            head: 0,
+            len: 0,
+            buf,
+        })
+    }
+
     fn slot(&self, idx: usize) -> usize {
         (self.head + idx) % self.buf.capacity
     }
@@ -401,7 +413,7 @@ mod tests {
 
     #[test]
     fn oom() {
-        let x = Vec::<u8>::try_with_capacity(4, M_DEVBUF, M_USE_RESERVE);
+        let x = Vec::<u8>::try_with_capacity(4, M_DEVBUF, M_WAITOK | M_USE_RESERVE);
         assert_eq!(x.err(), Some(ENOMEM));
     }
 }

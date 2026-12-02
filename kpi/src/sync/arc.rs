@@ -77,7 +77,7 @@ impl<T, M: Malloc> Arc<T, M> {
     /// Allocates space on the heap for the `T` as well as the `Arc`'s metadata. `flags` must
     /// contain `M_WAITOK`.
     pub fn new(t: T, mtype: M, flags: MallocFlags) -> Self {
-        assert!(flags.contains(M_WAITOK));
+        // Without this assert this would only panic under actual OOM which could be hard to repro
         assert!(!flags.contains(M_NOWAIT));
         Self::try_new(t, mtype, flags).unwrap()
     }
@@ -86,6 +86,7 @@ impl<T, M: Malloc> Arc<T, M> {
     ///
     /// `flags` must contain either `M_NOWAIT` or `M_WAITOK`.
     pub fn try_new(t: T, _mtype: M, flags: MallocFlags) -> Result<Self> {
+        // Can't have these flags missing or both set
         if flags.contains(M_NOWAIT) == flags.contains(M_WAITOK) {
             return Err(EDOOFUS);
         }

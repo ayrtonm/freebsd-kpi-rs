@@ -139,7 +139,7 @@ pub struct CString<M: Malloc = M_DEVBUF>(Vec<u8, M>);
 
 impl<M: Malloc> CString<M> {
     pub fn new(msg: &CStr, mtype: M, flags: MallocFlags) -> Self {
-        assert!(flags.contains(M_WAITOK));
+        // Without this assert this would only panic under actual OOM which could be hard to repro
         assert!(!flags.contains(M_NOWAIT));
         Self::try_new(msg, mtype, flags).unwrap()
     }

@@ -91,13 +91,14 @@ impl<T: ?Sized, M: Malloc> Drop for Box<T, M> {
 
 impl<T, M: Malloc> Box<T, M> {
     pub fn new(t: T, mtype: M, flags: MallocFlags) -> Self {
-        assert!(flags.contains(M_WAITOK));
+        // Without this assert this would only panic under actual OOM which could be hard to repro
         assert!(!flags.contains(M_NOWAIT));
         Self::try_new(t, mtype, flags).unwrap()
     }
 
     pub fn try_new(t: T, _mtype: M, flags: MallocFlags) -> Result<Self> {
-        if flags.contains(M_NOWAIT) && flags.contains(M_WAITOK) {
+        // Can't have these flags missing or both set
+        if flags.contains(M_NOWAIT) == flags.contains(M_WAITOK) {
             return Err(EDOOFUS);
         };
         let t_size = size_of::<T>();
@@ -543,7 +544,7 @@ mod tests {
 
     #[test]
     fn oom() {
-        let x = Box::try_new(111u8, M_DEVBUF, M_USE_RESERVE);
+        let x = Box::try_new(111u8, M_DEVBUF, M_WAITOK | M_USE_RESERVE);
         assert!(x == Err(ENOMEM));
     }
 

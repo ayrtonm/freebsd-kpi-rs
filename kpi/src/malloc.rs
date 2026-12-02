@@ -33,8 +33,14 @@ use core::ops::BitOr;
 use core::ptr::null_mut;
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug)]
 pub struct MallocFlags(pub(crate) c_int);
+
+impl Default for MallocFlags {
+    fn default() -> Self {
+        M_WAITOK
+    }
+}
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
