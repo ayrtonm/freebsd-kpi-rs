@@ -101,6 +101,16 @@ macro_rules! define_pinned_struct {
         const _: () = {
             use core::pin::Pin;
 
+            // TODO: This incredibly ugly hack basically does `impl !Unpin for $name {}` but without
+            // the currently unstable negative_impls feature. That should replace this as soon as
+            // its available on stable.
+            pub struct NotUnpinWrapper<'_a, T>(core::marker::PhantomData<&'_a ()>, T);
+            // This works by putting a PhantomPinned value in NotUnpinWrapper<T> meaning that the
+            // former can never be Unpin. As a result the where clause on $name's Unpin can also
+            // never be true. The 'a generic is needed because otherwise the compiler checks it once
+            // and immediately aborts the compilation because it's a trivially false bound.
+            impl<'_a> Unpin for $name where NotUnpinWrapper<'_a, core::marker::PhantomPinned>: Unpin {}
+
             pub struct FieldProjHelper<'_a> {
                 $(pub $field_name: Pin<&'_a $field_ty>,)*
             }
