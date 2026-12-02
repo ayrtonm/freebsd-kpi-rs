@@ -21,12 +21,6 @@ RUSTC_BIN_INFO_CMD= ${RUSTC} --version --verbose
 # Figure out the rust repo commit hash that the host compiler was built from
 RUSTC_BIN_HASH= ${:!${RUSTC_BIN_INFO_CMD}!:[*]:C/.*commit-hash://:[@]:[1]}
 
-# Check if the host rust compiler is a nightly release
-RUSTC_BIN_NIGHTLY= ${:!${RUSTC_BIN_INFO_CMD}!:[2]:M*nightly}
-.if ${RUSTC_BIN_NIGHTLY} == ""
-.error Host rust compiler must be a nightly release
-.endif
-
 # Get the host rust compiler version
 RUSTC_BIN_VERSION= ${:!${RUSTC_BIN_INFO_CMD}!:[2]:R}
 
@@ -192,19 +186,19 @@ RUST_OBJS= ${RUSTROOT_A} ${BINDGEN_GENERATED_SRC:S/.c/.o/}
 RUST_MAKEFILE?= ${SRCTOP}/sys/rust/kern.rust.mk
 
 RUST_DEFAULT_DEP= ${RUST_KPI} ${RUST_CORE} ${RUST_FAKE_BUILTINS}
-RLIB_RULE= ${RUSTC} ${RUSTFLAGS} -Funstable-features -Cdebuginfo=full --crate-type rlib --sysroot=${RUST_SYSROOT} -L. --emit link,dep-info=.depend.${.TARGET}
+RLIB_RULE= RUSTC_BOOTSTRAP=1 ${RUSTC} ${RUSTFLAGS} -Funstable-features -Cdebuginfo=full --crate-type rlib --sysroot=${RUST_SYSROOT} -L. --emit link,dep-info=.depend.${.TARGET}
 
 NORMAL_R= ${RLIB_RULE} ${RUST_KPI_FEATURES} -o ${.TARGET} ${.ALLSRC:[1]} \
 	${.ALLSRC:T:Nlibcore.rlib:Nlibcompiler_builtins.rlib:M*.rlib:C/.rlib$//:C/^lib//:C/.*/--extern \0=lib\0.rlib/}
 
 .for _sysroot _flags in ${_RUST_SYSROOTS}
 ${_sysroot}/${_RUST_CORE_RLIB}: ${RUST_MAKEFILE}
-	${RUSTC} ${${_flags}} --crate-name core ${RUST_COMPILER_DIR}/library/core/src/lib.rs \
+	RUSTC_BOOTSTRAP=1 ${RUSTC} ${${_flags}} --crate-name core ${RUST_COMPILER_DIR}/library/core/src/lib.rs \
 		--crate-type rlib --out-dir ${.TARGET:H} \
 		-Cstrip=debuginfo -Zforce-unstable-if-unmarked
 
 ${_sysroot}/${_RUST_BUILTINS_RLIB}: ${_sysroot}/${_RUST_CORE_RLIB} ${RUST_MAKEFILE}
-	${RUSTC} ${${_flags}} ${SRCTOP}/sys/rust/compiler_builtins.rs --crate-type rlib \
+	RUSTC_BOOTSTRAP=1 ${RUSTC} ${${_flags}} ${SRCTOP}/sys/rust/compiler_builtins.rs --crate-type rlib \
 		--extern core=${.ALLSRC:[1]} \
 		-o ${.TARGET}
 .endfor
@@ -240,6 +234,6 @@ ${RUSTROOT_RS}: ${RUST_MAKEFILE} ${RLIBS}
 	printf "#![no_std]\n${RLIBS:S/.rlib/;/:S/lib/extern crate /}" > ${RUSTROOT_RS}
 
 ${RUSTROOT_A}: ${RUSTROOT_RS} ${RUST_CORE} ${RUST_FAKE_BUILTINS} ${RLIBS}
-	${RUSTC} ${RUSTFLAGS} --crate-type staticlib -o ${RUSTROOT_A} ${RUSTROOT_RS} \
+	RUSTC_BOOTSTRAP=1 ${RUSTC} ${RUSTFLAGS} --crate-type staticlib -o ${RUSTROOT_A} ${RUSTROOT_RS} \
 		--sysroot=${RUST_SYSROOT} ${RLIBS:C/.rlib//:C/^lib//:C/.*/--extern \0=lib\0.rlib/} \
 		-L.
