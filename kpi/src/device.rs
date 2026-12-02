@@ -173,9 +173,6 @@ define_interface! {
     fn device_quiesce(dev: device_t) -> int,
         with desc device_quiesce_desc
         and typedef device_quiesce_t;
-    fn device_register(dev: device_t) -> int,
-        with desc device_register_desc
-        and typedef device_register_t;
 }
 
 /// The device interface defined by device_if.m
