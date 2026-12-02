@@ -145,7 +145,7 @@ impl<M: Malloc> CString<M> {
     }
 
     pub fn try_new(msg: &CStr, mtype: M, flags: MallocFlags) -> Result<Self> {
-        let mut buf = Vec::try_with_capacity(msg.to_bytes().len() + 1, mtype, flags).unwrap();
+        let mut buf = Vec::try_with_capacity(msg.to_bytes().len() + 1, mtype, flags)?;
         for &b in msg.to_bytes() {
             buf.push_within_capacity(b).map_err(|_| EDOOFUS)?;
         }
