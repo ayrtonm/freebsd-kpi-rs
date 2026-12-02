@@ -281,13 +281,6 @@ impl<T: Refcounted> Ptr<T> {
         Self(NonNull::from(t), PhantomData)
     }
 
-    pub fn free(t: Self) {
-        let ptr = t.0;
-        forget(t);
-        let last = unsafe { T::release_ref(ptr) };
-        assert!(last, "Freed a softc with other references still held");
-    }
-
     pub fn as_raw(t: &Self) -> *mut T {
         t.0.as_ptr()
     }
