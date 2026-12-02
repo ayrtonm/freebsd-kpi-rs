@@ -34,7 +34,6 @@ jobs:
     - name: Checkout KPI repo
       uses: actions/checkout@v5
       with:
-        ref: releng/15.1
         path: sys/rust
 
     - name: Checkout rustc repo
