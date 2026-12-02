@@ -50,7 +50,7 @@ pub trait CDevSwInternal {
 
 #[allow(unused_variables)]
 pub trait CDevSw: CDevSwInternal {
-    type Softc: 'static + Sync;
+    type Softc: 'static + Sync + Send;
 
     fn d_open(sc: &Softc<Self::Softc>, fflag: i32, devtype: i32, td: &Thread) -> Result<()> {
         unimplemented!()
