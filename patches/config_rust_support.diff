@@ -3,9 +3,8 @@ Author: Ayrton Munoz <a.munoz3327@gmail.com>
 Date:   Mon Nov 10 21:03:21 2025 -0500
 
     config: Add support for single-file rust crates
-
 diff --git a/usr.sbin/config/config.h b/usr.sbin/config/config.h
-index 6085c52d1b9..2ba3a5825c5 100644
+index 6085c52..2ba3a58 100644
 --- a/usr.sbin/config/config.h
 +++ b/usr.sbin/config/config.h
 @@ -135,6 +135,7 @@ struct files_name {
@@ -17,7 +16,7 @@ index 6085c52d1b9..2ba3a5825c5 100644
  struct device {
  	int	d_done;			/* processed */
 diff --git a/usr.sbin/config/configvers.h b/usr.sbin/config/configvers.h
-index 5d73e1064ed..8d5a906a620 100644
+index 5d73e10..8d5a906 100644
 --- a/usr.sbin/config/configvers.h
 +++ b/usr.sbin/config/configvers.h
 @@ -45,7 +45,7 @@
@@ -30,7 +29,7 @@ index 5d73e1064ed..8d5a906a620 100644
  
  /* Last config(8) version to require envmode/hintmode */
 diff --git a/usr.sbin/config/mkmakefile.cc b/usr.sbin/config/mkmakefile.cc
-index 6cffb64a556..2cfb3dac766 100644
+index 6cffb64..f7c3daf 100644
 --- a/usr.sbin/config/mkmakefile.cc
 +++ b/usr.sbin/config/mkmakefile.cc
 @@ -388,6 +388,7 @@ read_file(char *fname)
@@ -68,7 +67,7 @@ index 6cffb64a556..2cfb3dac766 100644
  		sp = tail(tp->f_fn);
  		cp = sp + (len = strlen(sp)) - 1;
  		och = *cp;
-@@ -686,6 +693,18 @@ do_objs(FILE *fp)
+@@ -686,6 +693,23 @@ do_objs(FILE *fp)
  	}
  	if (lpos != 8)
  		putc('\n', fp);
@@ -84,10 +83,15 @@ index 6cffb64a556..2cfb3dac766 100644
 +		fprintf(fp, "lib%sib ", sp);
 +    }
 +	putc('\n', fp);
++	/*
++	 * Include the rust build rules here, after RLIBS is set but before
++	 * the rlib rules emitted by do_rules() and before kern.post.mk.
++	 */
++	fprintf(fp, ".if !empty(RLIBS)\n.include \"$S/rust/kern.rust.mk\"\n.endif\n");
  }
  
  static void
-@@ -742,7 +761,7 @@ tail(char *fn)
+@@ -742,7 +766,7 @@ tail(char *fn)
  static void
  do_rules(FILE *f)
  {
@@ -96,7 +100,7 @@ index 6cffb64a556..2cfb3dac766 100644
  	struct file_list *ftp;
  	char *compilewith;
  	char cmd[128];
-@@ -751,7 +770,10 @@ do_rules(FILE *f)
+@@ -751,7 +775,10 @@ do_rules(FILE *f)
  		if (ftp->f_warn)
  			fprintf(stderr, "WARNING: %s\n", ftp->f_warn);
  		cp = (np = ftp->f_fn) + strlen(ftp->f_fn) - 1;
@@ -108,7 +112,7 @@ index 6cffb64a556..2cfb3dac766 100644
  		if (ftp->f_flags & NO_IMPLCT_RULE) {
  			if (ftp->f_depends)
  				fprintf(f, "%s%s: %s\n",
-@@ -761,22 +783,28 @@ do_rules(FILE *f)
+@@ -761,22 +788,28 @@ do_rules(FILE *f)
  		}
  		else {
  			*cp = '\0';
@@ -141,7 +145,7 @@ index 6cffb64a556..2cfb3dac766 100644
  			}
  		}
  		compilewith = ftp->f_compilewith;
-@@ -794,18 +822,18 @@ do_rules(FILE *f)
+@@ -794,18 +827,18 @@ do_rules(FILE *f)
  			}
  			snprintf(cmd, sizeof(cmd),
  			    "${%s_%c%s}", ftype,
