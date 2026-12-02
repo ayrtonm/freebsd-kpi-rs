@@ -58,7 +58,9 @@ macro_rules! define_class {
             },
             methods: $class_sym::$method_table.0.get().cast::<$crate::bindings::kobj_method_t>(),
             size: core::mem::size_of::<<$class_ty as $crate::kobj::KobjLayout>::Layout>(),
+            #[cfg(feature = "freebsd_main")]
             total_size: 0,
+            #[cfg(feature = "freebsd_main")]
             total_size_inited: false,
             baseclasses: {
                     const NUM_BASE_CLASSES: usize = <[&str]>::len(&[$(stringify!($($base_classes)*)),*]);
