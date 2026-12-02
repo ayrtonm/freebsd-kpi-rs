@@ -441,7 +441,8 @@ impl<'a, T, M: Malloc> CursorMut<'a, T, M> {
     }
 
     pub fn current(&mut self) -> Option<&mut T> {
-        self.current.map(|node| unsafe { &mut (*node.as_ptr()).elt })
+        self.current
+            .map(|node| unsafe { &mut (*node.as_ptr()).elt })
     }
 
     pub fn peek_next(&mut self) -> Option<&mut T> {

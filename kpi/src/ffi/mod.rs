@@ -30,8 +30,8 @@
 
 use core::ops::Index;
 use core::pin::Pin;
-use core::slice::SliceIndex;
 use core::ptr::NonNull;
+use core::slice::SliceIndex;
 
 mod cstring;
 mod softc;

@@ -30,7 +30,7 @@ use crate::bindings::{_device, cdev, device_t, malloc_type};
 use crate::boxed::Box;
 use crate::cdev::CDev;
 use crate::device::Device;
-use crate::ffi::{Refcounted, PinProject};
+use crate::ffi::{PinProject, Refcounted};
 use crate::malloc::{Malloc, MallocFlags, MallocType};
 use crate::prelude::*;
 use core::cell::UnsafeCell;
@@ -64,7 +64,10 @@ unsafe impl<T> Refcounted for Softc<T> {
         match mtype {
             Some(mtype) => unsafe {
                 drop_in_place(sc_ptr);
-                free(sc_ptr.cast::<c_void>(), MallocType::from_raw(mtype.as_ptr()));
+                free(
+                    sc_ptr.cast::<c_void>(),
+                    MallocType::from_raw(mtype.as_ptr()),
+                );
             },
             // device_detach glue owns a reference
             None => unreachable!("released the last referene to a newbus softc"),
@@ -223,7 +226,10 @@ impl<T> Uninit<T> {
 
         // newbus zeroes the softc so count is only nonzero after init. Uninit is !Sync so this
         // can't race.
-        assert!(count.load(Ordering::Relaxed) == 0, "softc was already initialized");
+        assert!(
+            count.load(Ordering::Relaxed) == 0,
+            "softc was already initialized"
+        );
 
         unsafe {
             let inner_ptr = &raw mut (*sc_ptr).inner;

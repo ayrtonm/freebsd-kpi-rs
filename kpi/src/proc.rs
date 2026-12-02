@@ -26,9 +26,9 @@
  * SUCH DAMAGE.
  */
 
-use crate::prelude::*;
 use crate::bindings::{MAXCOMLEN, proc, ucred};
-use crate::ffi::{Refcounted, Ptr};
+use crate::ffi::{Ptr, Refcounted};
+use crate::prelude::*;
 use core::ffi::c_char;
 use core::ptr::NonNull;
 

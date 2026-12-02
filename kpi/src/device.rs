@@ -350,7 +350,9 @@ pub mod wrappers {
     /// no reliable way to ensure the device won't be detached while this function runs. Before
     /// returning this function gets a Ptr to the softc which may catch cases where the caller is
     /// racing with device_detach, but before that there is no guarantee for detachable devices.
-    pub unsafe fn device_get_softc_unchecked<D: DeviceIf>(dev_ptr: device_t) -> Ptr<Softc<D::Softc>> {
+    pub unsafe fn device_get_softc_unchecked<D: DeviceIf>(
+        dev_ptr: device_t,
+    ) -> Ptr<Softc<D::Softc>> {
         assert!(!dev_ptr.is_null());
         // Required to let this function return a Ptr
         // SAFETY: Safety requirements delegated to caller

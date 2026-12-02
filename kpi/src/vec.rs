@@ -301,7 +301,7 @@ impl<T: Debug, M: Malloc> Debug for VecDeque<T, M> {
         let iter = (0..self.len).map(|i| {
             let slot = self.slot(i);
             let ptr = unsafe { self.buf.as_ptr().add(slot) };
-            unsafe { & *ptr }
+            unsafe { &*ptr }
         });
         f.debug_list().entries(iter).finish()
     }
@@ -338,7 +338,7 @@ impl<T, M: Malloc> VecDeque<T, M> {
 
     pub fn push_back(&mut self, value: T) -> core::result::Result<&mut T, T> {
         if self.len == self.buf.capacity {
-            return Err(value)
+            return Err(value);
         }
         let slot = self.slot(self.len);
         let slot_ptr = unsafe { self.buf.as_mut_ptr().add(slot) };

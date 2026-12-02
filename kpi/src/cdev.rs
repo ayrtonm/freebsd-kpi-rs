@@ -26,12 +26,12 @@
  * SUCH DAMAGE.
  */
 
-use crate::bindings::{cdev, IOC_IN, IOC_OUT, IOC_VOID, IOCPARM_MASK};
+use crate::bindings::{IOC_IN, IOC_OUT, IOC_VOID, IOCPARM_MASK, cdev};
 use crate::define_interface;
-use crate::ffi::{Ptr, Softc, Refcounted};
+use crate::ffi::{Ptr, Refcounted, Softc};
 use crate::kobj::AsRustType;
 use crate::prelude::*;
-use crate::proc::{Thread, CurThread};
+use crate::proc::{CurThread, Thread};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr::NonNull;
 use core::slice::from_raw_parts_mut;
@@ -64,7 +64,13 @@ pub trait CDevSw: CDevSwInternal {
     fn d_write(sc: &Softc<Self::Softc>, uio: &Uio, ioflag: c_int) -> Result<()> {
         unimplemented!()
     }
-    fn d_ioctl(sc: &Softc<Self::Softc>, cmd: IoctlCmd, data: Option<&mut [u8]>, fflag: i32, td: &CurThread) -> Result<()> {
+    fn d_ioctl(
+        sc: &Softc<Self::Softc>,
+        cmd: IoctlCmd,
+        data: Option<&mut [u8]>,
+        fflag: i32,
+        td: &CurThread,
+    ) -> Result<()> {
         unimplemented!()
     }
 }
@@ -269,8 +275,14 @@ pub mod wrappers {
         args_raw.mda_si_drv1 = Ptr::as_raw(&args.sc).cast::<c_void>();
         args_raw.mda_devsw = args.cdevsw_ptr;
 
-        let res =
-            unsafe { bindings::make_dev_s(&raw mut args_raw, &raw mut outp, c"%s".as_ptr(), args.name.as_ptr()) };
+        let res = unsafe {
+            bindings::make_dev_s(
+                &raw mut args_raw,
+                &raw mut outp,
+                c"%s".as_ptr(),
+                args.name.as_ptr(),
+            )
+        };
         if res != 0 {
             return Err(ErrCode::from(res));
         }

@@ -31,7 +31,7 @@ use crate::bindings::{
     bus_addr_t, bus_dma_lock_t, bus_dma_segment_t, bus_dma_tag_t, bus_dmamap_t, bus_size_t,
 };
 use crate::device::Device;
-use crate::ffi::{Softc, Ptr};
+use crate::ffi::{Ptr, Softc};
 use crate::prelude::*;
 use core::any::TypeId;
 use core::ffi::{c_int, c_void};

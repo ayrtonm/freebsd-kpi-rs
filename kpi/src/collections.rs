@@ -32,14 +32,13 @@ use crate::boxed::Box;
 use crate::malloc::MallocFlags;
 use crate::prelude::*;
 use crate::vec::Vec;
-use core::array;
 use core::ffi::c_void;
 use core::marker::PhantomData;
 use core::mem::{forget, size_of};
 use core::num::{Saturating, Wrapping};
 use core::ops::DerefMut;
-use core::slice;
 use core::sync::atomic::{AtomicPtr, Ordering};
+use core::{array, slice};
 
 // TODO: drop the Copy bound to allow impl Pod for atomics
 /// Plain-ol-data which is valid for any bitpattern and has no implicit padding
@@ -201,7 +200,9 @@ pub struct LocalSgList<'a, const N: usize> {
 
 impl<'a, const N: usize> LocalSgList<'a, N> {
     pub fn new() -> Self {
-        const { assert!(N <= u16::MAX as usize); }
+        const {
+            assert!(N <= u16::MAX as usize);
+        }
         let mut sg = sglist::default();
         sg.sg_maxseg = N.try_into().unwrap();
         let segs = array::from_fn(|_| sglist_seg::default());

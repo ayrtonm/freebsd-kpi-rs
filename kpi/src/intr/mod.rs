@@ -28,7 +28,7 @@
 
 use crate::ErrCode;
 use crate::bindings::{callout, callout_func_t, ich_func_t, intr_config_hook};
-use crate::ffi::{Ptr, Softc, NullablePtr, Refcounted};
+use crate::ffi::{NullablePtr, Ptr, Refcounted, Softc};
 use crate::module::MODULE_REFS;
 use crate::prelude::*;
 use core::cell::UnsafeCell;
@@ -270,8 +270,7 @@ pub mod wrappers {
         let ticks = ticks.try_into().unwrap();
         let func = unsafe { transmute::<Option<CalloutFn<T>>, callout_func_t>(Some(func)) };
 
-        let res =
-            unsafe { bindings::fn_callout_reset(c_callout, ticks, func, arg_ptr) };
+        let res = unsafe { bindings::fn_callout_reset(c_callout, ticks, func, arg_ptr) };
         if res != 0 {
             return Err(ErrCode::from(res));
         }
