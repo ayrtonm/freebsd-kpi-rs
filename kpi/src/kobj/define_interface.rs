@@ -40,7 +40,7 @@ macro_rules! if_c {
 #[macro_export]
 macro_rules! define_interface {
     (in $trait:ident
-     $(fn $fn_name:ident($($arg_name:ident: $arg:ty$(,)?)*) $(-> $ret:ty)?
+     $(unsafe fn $fn_name:ident($($arg_name:ident: $arg:ty$(,)?)*) $(-> $ret:ty)?
      $(, with desc $desc:ident and typedef $typedef:ident)?
      $(, with init glue { $($init_glue:tt)* })?
      $(, with drop glue { $($drop_glue:tt)* })?
@@ -91,7 +91,8 @@ macro_rules! define_c_function {
             use $crate::kobj::{AsRustType, AsCType};
 
             // Convert all arguments from C types to rust types
-            $(let mut $arg_name: _ = $arg_name.as_rust_type();)*
+            // SAFETY: Delegated to caller
+            $(let mut $arg_name: _ = unsafe { $arg_name.as_rust_type() };)*
 
             // Call init glue if any
             $($($init_glue)*)*;
@@ -120,7 +121,8 @@ macro_rules! define_c_function {
             use $crate::kobj::{AsRustType, AsCType};
 
             // Convert all arguments from C types to rust types
-            $(let mut $arg_name: _ = $arg_name.as_rust_type();)*
+            // SAFETY: Delegated to caller
+            $(let mut $arg_name: _ = unsafe { $arg_name.as_rust_type() };)*
 
             // Call init glue if any
             $($($init_glue)*)*
@@ -156,7 +158,8 @@ macro_rules! define_c_function {
             use $crate::kobj::{AsRustType, AsCType};
 
             // Convert all arguments from C types to rust types
-            $(let mut $arg_name: _ = $arg_name.as_rust_type();)*
+            // SAFETY: Delegated to caller
+            $(let mut $arg_name: _ = unsafe { $arg_name.as_rust_type() };)*
 
             // Call init glue if any
             $($($init_glue)*)*

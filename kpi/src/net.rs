@@ -216,7 +216,7 @@ impl<'a, P> Socket<'a, P> {
 }
 
 impl<'a, P> AsRustType<'a, Socket<'a, P>> for *mut bindings::socket {
-    fn as_rust_type(&'a self) -> Socket<'a, P> {
+    unsafe fn as_rust_type(&'a self) -> Socket<'a, P> {
         Socket {
             ptr: NonNull::new(*self).unwrap(),
             _marker: PhantomData,
@@ -280,9 +280,9 @@ macro_rules! define_protosw {
 
 define_interface! {
     in ProtoSw
-    fn pr_attach(so: *mut bindings::socket, proto: i32, td: *mut bindings::thread) -> core::ffi::c_int;
-    fn pr_bind(so: *mut bindings::socket, addr: *mut bindings::sockaddr, td: *mut bindings::thread) -> core::ffi::c_int;
-    fn pr_listen(so: *mut bindings::socket, backlog: i32, td: *mut bindings::thread) -> core::ffi::c_int;
-    fn pr_accept(so: *mut bindings::socket, addr: *mut bindings::sockaddr) -> core::ffi::c_int;
-    fn pr_connect(so: *mut bindings::socket, addr: *mut bindings::sockaddr, td: *mut bindings::thread) -> core::ffi::c_int;
+    unsafe fn pr_attach(so: *mut bindings::socket, proto: i32, td: *mut bindings::thread) -> core::ffi::c_int;
+    unsafe fn pr_bind(so: *mut bindings::socket, addr: *mut bindings::sockaddr, td: *mut bindings::thread) -> core::ffi::c_int;
+    unsafe fn pr_listen(so: *mut bindings::socket, backlog: i32, td: *mut bindings::thread) -> core::ffi::c_int;
+    unsafe fn pr_accept(so: *mut bindings::socket, addr: *mut bindings::sockaddr) -> core::ffi::c_int;
+    unsafe fn pr_connect(so: *mut bindings::socket, addr: *mut bindings::sockaddr, td: *mut bindings::thread) -> core::ffi::c_int;
 }

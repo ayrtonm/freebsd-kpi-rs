@@ -49,13 +49,13 @@ pub struct IntrRoot(c_int);
 pub struct IntrIsrcf(pub c_int);
 
 impl AsRustType<'_, MapData> for *mut intr_map_data {
-    fn as_rust_type(&self) -> MapData {
+    unsafe fn as_rust_type(&self) -> MapData {
         MapData::new(*self)
     }
 }
 
 impl AsRustType<'_, IntrRoot> for u32 {
-    fn as_rust_type(&self) -> IntrRoot {
+    unsafe fn as_rust_type(&self) -> IntrRoot {
         IntrRoot(*self as i32)
     }
 }
@@ -64,34 +64,34 @@ pub type IrqFilter<T> = extern "C" fn(&Softc<T>) -> Filter;
 
 define_interface! {
     in PicIf
-    fn pic_setup_intr(dev: device_t, isrc: *mut intr_irqsrc, res: *mut resource, data: *mut intr_map_data) -> int,
+    unsafe fn pic_setup_intr(dev: device_t, isrc: *mut intr_irqsrc, res: *mut resource, data: *mut intr_map_data) -> int,
         with desc pic_setup_intr_desc
         and typedef pic_setup_intr_t;
-    fn pic_teardown_intr(dev: device_t, isrc: *mut intr_irqsrc, res: *mut resource, data: *mut intr_map_data) -> int,
+    unsafe fn pic_teardown_intr(dev: device_t, isrc: *mut intr_irqsrc, res: *mut resource, data: *mut intr_map_data) -> int,
         with desc pic_teardown_intr_desc
         and typedef pic_teardown_intr_t;
-    fn pic_enable_intr(dev: device_t, isrc: *mut intr_irqsrc),
+    unsafe fn pic_enable_intr(dev: device_t, isrc: *mut intr_irqsrc),
         with desc pic_enable_intr_desc
         and typedef pic_enable_intr_t;
-    fn pic_disable_intr(dev: device_t, isrc: *mut intr_irqsrc),
+    unsafe fn pic_disable_intr(dev: device_t, isrc: *mut intr_irqsrc),
         with desc pic_disable_intr_desc
         and typedef pic_disable_intr_t;
-    fn pic_post_filter(dev: device_t, isrc: *mut intr_irqsrc),
+    unsafe fn pic_post_filter(dev: device_t, isrc: *mut intr_irqsrc),
         with desc pic_post_filter_desc
         and typedef pic_post_filter_t;
-    fn pic_post_ithread(dev: device_t, isrc: *mut intr_irqsrc),
+    unsafe fn pic_post_ithread(dev: device_t, isrc: *mut intr_irqsrc),
         with desc pic_post_ithread_desc
         and typedef pic_post_ithread_t;
-    fn pic_pre_ithread(dev: device_t, isrc: *mut intr_irqsrc),
+    unsafe fn pic_pre_ithread(dev: device_t, isrc: *mut intr_irqsrc),
         with desc pic_pre_ithread_desc
         and typedef pic_pre_ithread_t;
-    fn pic_bind_intr(dev: device_t, isrc: *mut intr_irqsrc)
+    unsafe fn pic_bind_intr(dev: device_t, isrc: *mut intr_irqsrc)
         -> int, with
         desc pic_bind_intr_desc and typedef pic_bind_intr_t;
-    fn pic_init_secondary(dev: device_t, root: u32),
+    unsafe fn pic_init_secondary(dev: device_t, root: u32),
         with desc pic_init_secondary_desc
         and typedef pic_init_secondary_t;
-    fn pic_ipi_send(dev: device_t, isrc: *mut intr_irqsrc, cpus: cpuset_t, ipi: u32),
+    unsafe fn pic_ipi_send(dev: device_t, isrc: *mut intr_irqsrc, cpus: cpuset_t, ipi: u32),
         with desc pic_ipi_send_desc
         and typedef pic_ipi_send_t;
 }

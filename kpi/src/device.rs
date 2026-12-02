@@ -114,7 +114,7 @@ impl AsCType<c_int> for BusProbe {
 
 // Used in device_attach
 impl<'a, T> AsRustType<'a, &'a Uninit<T>> for device_t {
-    fn as_rust_type(&'a self) -> &'a Uninit<T> {
+    unsafe fn as_rust_type(&'a self) -> &'a Uninit<T> {
         let void_ptr = unsafe { bindings::device_get_softc(*self) };
         unsafe { Uninit::from_raw(void_ptr.cast::<Softc<T>>(), *self) }
     }
@@ -124,7 +124,7 @@ impl<'a, T> AsRustType<'a, &'a Uninit<T>> for device_t {
 // the responsibility of a kobj trait authors to restrict the Ptr to the softc's type or to one of
 // its base classes.
 impl<'a, T> AsRustType<'a, &'a Softc<T>> for device_t {
-    fn as_rust_type(&'a self) -> &'a Softc<T> {
+    unsafe fn as_rust_type(&'a self) -> &'a Softc<T> {
         let void_ptr = unsafe { bindings::device_get_softc(*self) };
         let sc_ptr = void_ptr.cast::<Softc<T>>();
         unsafe { sc_ptr.as_ref().unwrap() }
@@ -133,10 +133,10 @@ impl<'a, T> AsRustType<'a, &'a Softc<T>> for device_t {
 
 define_interface! {
     in DeviceIf
-    fn device_probe(dev: device_t) -> int,
+    unsafe fn device_probe(dev: device_t) -> int,
         with desc device_probe_desc
         and typedef device_probe_t;
-    fn device_attach(dev: device_t) -> int,
+    unsafe fn device_attach(dev: device_t) -> int,
         with desc device_attach_desc
         and typedef device_attach_t,
         with init glue {
@@ -149,7 +149,7 @@ define_interface! {
                 return bindings::ENXIO;
             }
         };
-    fn device_detach(dev: device_t) -> int,
+    unsafe fn device_detach(dev: device_t) -> int,
         with desc device_detach_desc
         and typedef device_detach_t,
         with drop glue {
@@ -161,16 +161,16 @@ define_interface! {
             }
             unsafe { core::ptr::drop_in_place(sc_ptr) }
         };
-    fn device_shutdown(dev: device_t) -> int,
+    unsafe fn device_shutdown(dev: device_t) -> int,
         with desc device_shutdown_desc
         and typedef device_shutdown_t;
-    fn device_suspend(dev: device_t) -> int,
+    unsafe fn device_suspend(dev: device_t) -> int,
         with desc device_suspend_desc
         and typedef device_suspend_t;
-    fn device_resume(dev: device_t) -> int,
+    unsafe fn device_resume(dev: device_t) -> int,
         with desc device_resume_desc
         and typedef device_resume_t;
-    fn device_quiesce(dev: device_t) -> int,
+    unsafe fn device_quiesce(dev: device_t) -> int,
         with desc device_quiesce_desc
         and typedef device_quiesce_t;
 }

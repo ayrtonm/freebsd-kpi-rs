@@ -70,7 +70,7 @@ pub type FilterFn<T> = Option<extern "C" fn(&Softc<T>) -> Filter>;
 pub type Handler<T> = Option<extern "C" fn(&Softc<T>)>;
 
 impl AsRustType<'_, Resource> for *mut resource {
-    fn as_rust_type(&self) -> Resource {
+    unsafe fn as_rust_type(&self) -> Resource {
         Resource {
             res: *self,
             rid: None,

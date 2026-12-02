@@ -111,13 +111,13 @@ impl XRef {
 }
 
 impl AsRustType<'_, XRef> for phandle_t {
-    fn as_rust_type(&self) -> XRef {
+    unsafe fn as_rust_type(&self) -> XRef {
         XRef(*self)
     }
 }
 
 impl AsRustType<'_, Node> for phandle_t {
-    fn as_rust_type(&self) -> Node {
+    unsafe fn as_rust_type(&self) -> Node {
         Node(*self)
     }
 }

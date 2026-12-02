@@ -53,7 +53,7 @@ pub trait AsCType<T, X = ()> {
 }
 
 pub trait AsRustType<'a, T, X = ()> {
-    fn as_rust_type(&'a self) -> T;
+    unsafe fn as_rust_type(&'a self) -> T;
 }
 
 // UnsafeCell needed to ensure static ends up in .data

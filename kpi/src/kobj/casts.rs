@@ -34,14 +34,14 @@ use core::ptr::null_mut;
 
 // Allow passing through C types that impl Copy into rust by value
 impl<T: Copy> AsRustType<'_, T> for T {
-    fn as_rust_type(&self) -> T {
+    unsafe fn as_rust_type(&self) -> T {
         *self
     }
 }
 
 // Allow passing through all C types into rust by reference
 impl<'a, T> AsRustType<'a, &'a T, &'a T> for T {
-    fn as_rust_type(&'a self) -> &'a T {
+    unsafe fn as_rust_type(&'a self) -> &'a T {
         self
     }
 }
@@ -60,58 +60,58 @@ impl<T> AsCType<*mut T> for () {
 
 // Allow turning pointers to shared references
 impl<'a, T> AsRustType<'a, &'a T> for *mut T {
-    fn as_rust_type(&'a self) -> &'a T {
+    unsafe fn as_rust_type(&'a self) -> &'a T {
         unsafe { self.as_ref().unwrap() }
     }
 }
 
 impl<'a, T> AsRustType<'a, Option<&'a T>, Option<&'a T>> for *mut T {
-    fn as_rust_type(&'a self) -> Option<&'a T> {
+    unsafe fn as_rust_type(&'a self) -> Option<&'a T> {
         unsafe { self.as_ref() }
     }
 }
 
 impl<'a, T> AsRustType<'a, Pin<&'a T>, Pin<&'a T>> for *mut T {
-    fn as_rust_type(&'a self) -> Pin<&'a T> {
+    unsafe fn as_rust_type(&'a self) -> Pin<&'a T> {
         unsafe { Pin::new_unchecked(self.as_ref().unwrap()) }
     }
 }
 
 // Allow casting void pointers then turning them to shared references
 impl<'a, T> AsRustType<'a, &'a T, c_void> for *mut c_void {
-    fn as_rust_type(&'a self) -> &'a T {
+    unsafe fn as_rust_type(&'a self) -> &'a T {
         unsafe { self.cast::<T>().as_ref().unwrap() }
     }
 }
 
 impl<'a, T> AsRustType<'a, Pin<&'a T>, c_void> for *mut c_void {
-    fn as_rust_type(&'a self) -> Pin<&'a T> {
+    unsafe fn as_rust_type(&'a self) -> Pin<&'a T> {
         unsafe { Pin::new_unchecked(self.cast::<T>().as_ref().unwrap()) }
     }
 }
 
 // Allow turning pointers to a base type to shared references to a SubClass<B, _>
 impl<'a, B, F> AsRustType<'a, &'a SubClass<B, F>> for *mut B {
-    fn as_rust_type(&'a self) -> &'a SubClass<B, F> {
+    unsafe fn as_rust_type(&'a self) -> &'a SubClass<B, F> {
         unsafe { SubClass::from_base_ptr(*self) }
     }
 }
 
 // Allow the previous three operations for unique references
 impl<'a, T> AsRustType<'a, &'a mut T> for *mut T {
-    fn as_rust_type(&'a self) -> &'a mut T {
+    unsafe fn as_rust_type(&'a self) -> &'a mut T {
         unsafe { self.as_mut().unwrap() }
     }
 }
 
 impl<'a, T> AsRustType<'a, &'a mut T, c_void> for *mut c_void {
-    fn as_rust_type(&'a self) -> &'a mut T {
+    unsafe fn as_rust_type(&'a self) -> &'a mut T {
         unsafe { self.cast::<T>().as_mut().unwrap() }
     }
 }
 
 impl<'a, B, F> AsRustType<'a, &'a mut SubClass<B, F>> for *mut B {
-    fn as_rust_type(&'a self) -> &'a mut SubClass<B, F> {
+    unsafe fn as_rust_type(&'a self) -> &'a mut SubClass<B, F> {
         unsafe { SubClass::from_base_ptr_mut(*self) }
     }
 }

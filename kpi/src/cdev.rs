@@ -77,11 +77,11 @@ pub trait CDevSw: CDevSwInternal {
 
 define_interface! {
     in CDevSw
-    fn d_open(dev: *mut bindings::cdev, fflag: i32, devtype: i32, td: *mut bindings::thread) -> i32;
-    fn d_close(dev: *mut bindings::cdev, fflag: i32, devtype: i32, td: *mut bindings::thread) -> i32;
-    fn d_read(dev: *mut bindings::cdev, uio: *mut bindings::uio, iof: i32) -> i32;
-    fn d_write(dev: *mut bindings::cdev, uio: *mut bindings::uio, iof: i32) -> i32;
-    fn d_ioctl(dev: *mut bindings::cdev, cmd: bindings::u_long, data: bindings::caddr_t, fflag: i32, td: *mut bindings::thread) -> i32,
+    unsafe fn d_open(dev: *mut bindings::cdev, fflag: i32, devtype: i32, td: *mut bindings::thread) -> i32;
+    unsafe fn d_close(dev: *mut bindings::cdev, fflag: i32, devtype: i32, td: *mut bindings::thread) -> i32;
+    unsafe fn d_read(dev: *mut bindings::cdev, uio: *mut bindings::uio, iof: i32) -> i32;
+    unsafe fn d_write(dev: *mut bindings::cdev, uio: *mut bindings::uio, iof: i32) -> i32;
+    unsafe fn d_ioctl(dev: *mut bindings::cdev, cmd: bindings::u_long, data: bindings::caddr_t, fflag: i32, td: *mut bindings::thread) -> i32,
     with init glue {
         let data = unsafe { $crate::cdev::ioctl_buf(cmd, &data) };
     };
@@ -138,7 +138,7 @@ macro_rules! define_cdev {
 }
 
 impl<'a, T> AsRustType<'a, &'a Softc<T>, T> for *mut cdev {
-    fn as_rust_type(&'a self) -> &'a Softc<T> {
+    unsafe fn as_rust_type(&'a self) -> &'a Softc<T> {
         let dev = *self;
         let sc_ptr = unsafe { (*dev).si_drv1 };
         unsafe { sc_ptr.cast::<Softc<T>>().as_ref().unwrap() }
@@ -176,7 +176,7 @@ impl IoctlCmd {
 }
 
 impl AsRustType<'_, IoctlCmd> for u64 {
-    fn as_rust_type(&self) -> IoctlCmd {
+    unsafe fn as_rust_type(&self) -> IoctlCmd {
         IoctlCmd(*self)
     }
 }

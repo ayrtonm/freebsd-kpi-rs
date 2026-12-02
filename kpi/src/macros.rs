@@ -147,7 +147,7 @@ macro_rules! define_wrapper_type {
         impl<'a> $crate::kobj::AsRustType<'a, &'a $wrapper_name>
             for *mut $crate::bindings::$original_type
         {
-            fn as_rust_type(&self) -> &$wrapper_name {
+            unsafe fn as_rust_type(&self) -> &$wrapper_name {
                 let ptr = *self;
                 unsafe { ptr.cast::<$wrapper_name>().as_ref().unwrap() }
             }
