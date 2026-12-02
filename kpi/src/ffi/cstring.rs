@@ -109,7 +109,7 @@ macro_rules! impl_to_cstring {
     ($self:ty, $max_digits:expr) => {
         impl ToArrayCString for $self {
             fn to_array_cstring(&self) -> ArrayCString {
-                let mut buf = [0; 24];
+                let mut buf = [0; ARRAY_STRING_LEN];
                 let mut pos = 0;
                 let mut tmp = *self;
                 for n in 0..$max_digits {
