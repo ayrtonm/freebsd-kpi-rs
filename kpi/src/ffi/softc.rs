@@ -316,13 +316,14 @@ impl<T: Refcounted> Deref for Ptr<T> {
 unsafe impl<T: Refcounted + Sync + Send> Sync for Ptr<T> {}
 unsafe impl<T: Refcounted + Sync + Send> Send for Ptr<T> {}
 
+// Needs PhantomData<Ptr<T>> to get the Sync and Send bound correct
 #[repr(C)]
 #[derive(Debug)]
-pub struct NullablePtr<T: Refcounted>(pub(crate) AtomicPtr<T>);
+pub struct NullablePtr<T: Refcounted>(pub(crate) AtomicPtr<T>, PhantomData<Ptr<T>>);
 
 impl<T: Refcounted> NullablePtr<T> {
     pub const fn new() -> NullablePtr<T> {
-        NullablePtr(AtomicPtr::new(null_mut()))
+        NullablePtr(AtomicPtr::new(null_mut()), PhantomData)
     }
 
     pub fn take(&self) -> Option<Ptr<T>> {
@@ -331,10 +332,6 @@ impl<T: Refcounted> NullablePtr<T> {
             return None;
         }
         Some(unsafe { Ptr::from_raw(ptr) })
-    }
-
-    pub fn set(&self, ptr: Ptr<T>) {
-        self.swap(ptr);
     }
 
     pub fn swap(&self, ptr: Ptr<T>) -> Option<Ptr<T>> {
