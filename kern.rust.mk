@@ -152,7 +152,7 @@ _RUST_BUILTINS_RLIB= ${_RUST_LIBSUBDIR}/libcompiler_builtins.rlib
 # __KLD_SHARED is only defined when building a module.
 .if defined(__KLD_SHARED)
 RUSTFLAGS:= ${RUSTFLAGS_KMOD}
-.if defined(KERNBUILDDIR)
+.if defined(KERNBUILDDIR) && exists(${KERNBUILDDIR}/${RUST_SYSROOT_KMOD_NAME})
 # Modules built as part of a kernel build share the module sysroot built by the kernel
 RUST_SYSROOT= ${KERNBUILDDIR}/${RUST_SYSROOT_KMOD_NAME}
 .else
@@ -182,6 +182,12 @@ RUSTROOT_A= rustroot.a
 # This must be here to ensure it gets added to SYSTEM_OBJS
 RUST_OBJS= ${RUSTROOT_A} ${BINDGEN_GENERATED_SRC:S/.c/.o/}
 RUST_MAKEFILE?= ${SRCTOP}/sys/rust/kern.rust.mk
+
+# config(8) includes this file after kern.pre.mk sets SYSTEM_OBJS and before kern.post.mk uses it.
+.if !defined(__KLD_SHARED)
+SYSTEM_OBJS+= ${RUST_OBJS}
+SYSTEM_DEP+= ${RUST_MAKEFILE}
+.endif
 
 RUST_DEFAULT_DEP= ${RUST_KPI} ${RUST_CORE} ${RUST_FAKE_BUILTINS}
 RLIB_RULE= RUSTC_BOOTSTRAP=1 ${RUSTC} ${RUSTFLAGS} -Funstable-features -Cdebuginfo=full --crate-type rlib --sysroot=${RUST_SYSROOT} -L. --emit link,dep-info=.depend.${.TARGET}
@@ -215,10 +221,10 @@ ${RUST_KPI}: ${RUST_FAKE_BUILTINS} ${BINDINGS_RS}
 
 _LDFLAGS += --whole-archive
 
-# This file must be included after RLIBS is set. config(8) emits `libfoo.rlib: foo.rs
-# ${RUST_DEFAULT_DEP} ...` before that point so RUST_DEFAULT_DEP expands to nothing there. Add it
-# here instead, before RUST_KPI is added to RLIBS so libkpi.rlib doesn't depend on itself.
-.if !empty(RLIBS)
+# This file must be included after RLIBS is set. kmod.rust.mk emits `libfoo.rlib: foo.rs ...`
+# before including this file so RUST_DEFAULT_DEP isn't defined there. Add it here instead, before
+# RUST_KPI is added to RLIBS so libkpi.rlib doesn't depend on itself.
+.if defined(__KLD_SHARED) && !empty(RLIBS)
 ${RLIBS}: ${RUST_DEFAULT_DEP}
 .endif
 
