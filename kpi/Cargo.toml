@@ -20,7 +20,9 @@ edition = "2024"
 crate-type = ["rlib"]
 
 [features]
-default = ["std"]
+default = ["std", "freebsd_main"]
+freebsd_15 = []
+freebsd_main = []
 # Use libstd instead of libcore to run userspace unit tests
 std = []
 # flattened devicetree support
