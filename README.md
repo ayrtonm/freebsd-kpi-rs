@@ -5,7 +5,7 @@ It's currently used for the out-of-tree [virtio sound driver](https://github.com
 and various [Apple Silicon drivers](https://github.com/ayrtonm/freebsd-src/tree/apple) and is
 intended as an on-ramp for developers that want to try using rust in the kernel. It supports a
 subset of the C KPI and is tested with amd64 and aarch64 on both [src](https://cgit.freebsd.org/src/)
-tip-of-tree and the `releng/15.1` branch. To go straight to running demos see [docs/demos.md](docs/demos.md).
+tip-of-tree and the `releng/15.1` branch.
 
 ## Stability
 
@@ -20,6 +20,8 @@ edition. The rust KPIs should not be considered stable yet since they are curren
 developement, but they are intended to provide similar levels of stability as the C KPI.
 
 ## Installing rust and build tools
+
+TODO: nightly isn't needed anymore, update this to say to use `pkg install rust` instead
 
 Using rust requires `rustc`, [`bindgen`](https://rust-lang.github.io/rust-bindgen/) and `rustfmt`.
 The compiler must be a ["nightly"](https://doc.rust-lang.org/book/appendix-07-nightly-rust.html)
