@@ -1,40 +1,44 @@
 # Getting Started
 
-## Adding rust sources
+## Adding rust sources to the kernel
 
-Rust sources are added the same way as C sources under`src/sys/conf`, but with a .rs suffix instead
-of .c. Each file must begin with `#![no_std]` and is built as a separate crate. Crates may depend on
-other crates, but dependencies must be explicitly specified using `dependency` and the .rlib name in
-the `config(8)` entry. Cyclic dependencies between crates are forbidden by the rust compiler. For
-example to add a file `src/sys/foo.rs` that depends on `src/sys/bar.rs` and a `src/sys/baz.rs`
-that's optional on some `KERNCONF` setting add the following in `src/sys/conf/files`.
+Rust crates are added the same way as C sources under `src/sys/conf`, but with a .rs suffix instead
+of .c. Only the top-level .rs file in each crate must be added to the list of sources and the file
+must begin with `#![no_std]`. Crates may contain multiple files by using [modules](https://doc.rust-lang.org/rust-by-example/mod.html).
+Crates may depend on other crates, but dependencies must be explicitly specified using `dependency`
+and the .rlib name in the `config(8)` entry. Cyclic dependencies between crates are forbidden by the
+rust compiler. For example to add a crate `src/sys/foo.rs` that depends on `src/sys/bar.rs` and a
+`src/sys/baz.rs` that's optional on some `KERNCONF` setting add the following in `src/sys/conf/files`.
 
 ```
-foo.rs  standard
-bar.rs  standard    dependency "libfoo.rlib"
+foo.rs  standard    dependency "libbar.rlib"
+bar.rs  standard
 baz.rs  optional    some_option
 ```
 
-The following error means that one of the .rs files is missing `#![no_std]` at the start.
+The following error means that one of the top-level .rs files is missing `#![no_std]` at the start.
 
 ```
 error[E0463]: can't find crate for `std`
 ```
 
-Building modules is currently not supported. TODO: explain why
+## Adding rust sources to modules
 
-
-Custom KERNCONFs are also currently not well-supported and the makefile assumes that
-KERNCONF=GENERIC/VIRT includes the virtio_snd driver.
-TODO: explain why and plans for the bindgen headers conf(8) patch
+See the `hello_world` module's makefile as a starting point. For an example of a multi-crate module
+see `sys/modules/virtio/sound/Makefile` in the last commit of my [virtio_snd branch](https://github.com/ayrtonm/freebsd-src/tree/virtio_snd).
+It defines 3 crates virtio, sound and virtio_snd by listing the respective top-level .rs files in
+`RUST_SRCS`. Dependencies between crates must again be defined explicitly using the .rlib names and
+after the `.include` for kmod.rust.mk. That branch does that with
+`libvirtio_snd.rlib: libvirtio.rlib libsound.rlib`.
 
 ## Dependencies
 
 Crates may also import items from [`core`](https://doc.rust-lang.org/core/) and
-[`kpi`](https://ayrtonm.github.io/freebsd-kpi-rs/). Importing anything from
+[`kpi`](https://ayrtonm.github.io/freebsd-kpi-rs/tree/main/kpi/src). Importing anything from
 [`std`](https://doc.rust-lang.org/std/) or [`alloc`](https://doc.rust-lang.org/alloc/) is not
-supported. As mentioned in the README, using crates from the wider rust ecosystem (e.g.
-https://crates.io) is not supported.
+supported. These normally provide things like `Vec` and `Box`, but the `kpi` crate provides its own
+versions of those instead. As mentioned in the README, using crates from the wider rust ecosystem
+(e.g. https://crates.io) is not supported.
 
 ## KPI Prelude and conventions
 
@@ -43,141 +47,82 @@ imports the `kpi::bindings` module which provides access to the declarations gen
 Note the latter point refers to the `bindings` module itself, not its contents so this doesn't
 create ambiguities about what an identifier refers to. Importing the prelude is optional, but the
 convention in the demos is currently to import it and use fully-qualified syntax for calling the
-bindgen declarations (i.e. use `bindings::foo()` to call the C version of `foo`).
+bindgen declarations (i.e. use `foo` to call the rust wrapper for a function and `bindings::foo()`
+to call the C version).
 
 `core` provides a generic [`Result<T, E>`](https://doc.rust-lang.org/core/result/enum.Result.html)
 type that can be either some type `T` in the happy path or another type `E` if there was an error.
 The KPI crate defines its own `Result<T>` (note the single generic parameter) in the prelude which
-sets `E` to a FreeBSD error code. Using the KPI `Result` instead of `core`'s is strongly suggested
-where possible. This avoids proliferating various kinds of error codes and simplifies interop
-between different functions. Aside from calling `.unwrap()` here are some other typical ways to use
-`Result`.
+sets `E` to FreeBSD error code represented by its `ErrCode` type. It's strongly suggested to use
+this instead of defining your own error types for different parts of the codebase. Using a single
+error type makes it much easier to bubble them up to the caller and as a result makes it more likely
+that errors will be handled appropriately.
+
+The makefile build flags trigger a compiler error if you call a function that returns a `Result` and
+do not acknowledge it. Aside from `.unwrap()` here's other ways to handle `Result`s.
 
 ```
 // bar either returns u64 or an error code
 fn bar() -> Result<u64> { ... }
 
+// Result<()> means this returns no value in the happy path or an error code
 fn foo() -> Result<()> {
-    // x is a u64. If bar resulted in an error, return that return to foo's caller
+    // The question mark means: if bar results in an error, return that error to foo's caller.
+    // Otherwise assign x to the u64 bar returned.
     let x = bar()?;
 
-    // y is still a Result<u64>. If bar resulted in an error, print what it was.
+    // If bar results in an error, call the closure that's passed to inspect_err with that ErrCode.
+    // Regardless of whether the result was an error or not this returns the `Result` unmodified.
+    // That means y is still a Result<u64> instead of a u64 like x
     let y = bar().inspect_err(|e| {
         device_println!(dev, "{e:?}");
     });
 
-    // z is a u64. If bar resulted in an error, print what it was but return ENXIO to the caller.
+    // If bar results in an error, call the closure that's passed to map_err with that ErrCode as an
+    // argument. If the result was an error change the error code to the closure's return value
+    // otherwise return the `Result` unmodified. That means z is a Result<u64> and if bar returned
+    // any error z would have ENXIO instead.
     let z = bar().map_err(|e| {
         device_println!(dev, "the original error was {e:?}");
         ENXIO
-    })?;
+    });
+}
+
+// This function doesn't return a Result so it can't bubble up errors
+fn baz() {
+    // This would cause a compiler error since foo() returns a Result which we didn't acknowledge.
+    // We can't use the question mark operator here since baz doesn't return a Result.
+    //foo();
+
+    // One way to fix it is by asserting that the Result was not an error. In the kernel this stops
+    // all threads so it's not generally recommended...
+    foo().unwrap();
+
+    // The other way is to create a `let` binding like this to intentionally ignore the Result
+    let _ = foo();
 }
 ```
+Also keep in mind that while `Result`'s docs list a million different methods for them, there's no
+need to try to learn them all. Just stick to a small set like this and if any more complex error
+handling is required use [`match`](https://doc.rust-lang.org/book/ch09-02-recoverable-errors-with-result.html).
 
 ## Dynamic memory allocation
 
 Since `alloc` can't be used the KPI crate provides minimal versions of `Vec`, `Box` and `Arc`. Their
 APIs loosely mirror the standard rust versions, but differ to provide finer control over memory
 management and simplify FFI interop with existing C code. In particular `Vec` will never allocate
-more capacity than explicitly requested.
+more capacity than explicitly requested. `Vec` also only provides `push_within_capacity` and
+`fill_to_capacity` for pushing new elements meaning that memory must be reserved upfront
+(e.g. `Vec::try_with_capacity`).
 
 The KPI crate provides as much transparency as C about dynamic memory allocations. More specifically
-this means that functions and methods will only ever dynamically allocate if they take both
-`MallocFlags` and `MallocType` arguments or if the underlying C function allocates. The language
-itself cannot dynamically allocate.
+this means that its functions will only ever call `malloc_aligned` if they take a `MallocFlags`
+argument or if the underlying C function allocates (e.g. device_get_children). The `MallocFlags`
+argument must contain either `M_WAITOK` or `M_NOWAIT` which will point out whether it can sleep or
+not and can be bitwise or'ed with the usual `M_*` values.
 
-## Defining a driver
-
-FIXME: This section became out of date after the switch to not refcounting the softc and ExtRef
-
-The `driver!` rust macro is the equivalent of using the `DEFINE_CLASS` C macro for device drivers.
-This is a typical way to use it.
-
-```
-use kpi::bindings::device_t;
-use kpi::device::{DeviceIf, BusProbe};
-use kpi::driver;
-use kpi::ffi::{CallbackArg, Ext, UninitExt};
-use kpi::prelude::*;
-
-impl CallbackArg for FooSoftc {}
-
-pub struct FooSoftc {
-    dev: device_t,
-    some_field: u32,
-}
-
-impl DeviceIf for FooDriver {
-    // This is the only required item in this trait. Omitting any methods makes them panic if called
-    type Softc = FooSoftc;
-
-    fn device_probe(dev: device_t) -> Result<BusProbe> {
-        if !ofw_bus_status_okay(dev) {
-            return Err(ENXIO);
-        }
-        if !ofw_bus_is_compatible(dev, c"vendor,foo-device") {
-            return Err(ENXIO);
-        }
-        device_set_desc(dev, c"FooDevice");
-
-        Ok(BUS_PROBE_DEFAULT)
-    }
-
-    // The first argument is a pointer to the softc. You must call `.init()` on it before returning
-    // from this function.
-    fn device_attach(uninit_sc: UninitExt<FooSoftc>, dev: device_t) -> Result<()> {
-        let sc_on_stack = FooSoftc {
-            dev,
-            some_field: 0xdeadbeef,
-        };
-
-        // Initializing the softc gives you mutable access to it since there is only one pointer to it
-        let mut unique_sc = uninit_sc.init(sc_on_stack);
-        unique_sc.some_field = 0xdeadc0de;
-
-        let sc = unique_sc.into_ref();
-
-        Ok(())
-    }
-
-    fn device_detach(sc: Ext<FooSoftc>, dev: device_t) -> Result<()> {
-        Ok(())
-    }
-}
-
-driver! {
-    foo_driver, c"foo", FooDriver,
-    foo_methods = {
-        device_probe foo_probe,
-        device_attach foo_attach,
-        device_detach foo_detach,
-    }
-}
-```
-
-This example creates functions `foo_detach` and `foo_attach` that use the default C calling
-convention and adds them to the method table. The `driver!` macro generates the glue so these
-functions can call the `device_detach` and `device_attach` methods on the implementation of
-`DeviceIf` for `FooDriver`. Also the names `foo_detach` and `foo_attach` are not mangled so they must
-be unique.
-
-Here the function `foo_probe` is expected to be defined in a .c file and declared in a header that
-gets `#include`d by `src/sys/rust/bindings.h`. This allows adding C functions to the method table
-(see `virtio_snd`'s `device_probe` for a good use-case for this). Also keep in mind that even if
-a `DeviceIf` implementation has a `device_probe` method it will not get called if the method has
-`defined in C`.
-
-Note there is no equivalent of the `DRIVER_MODULE` macro (since there's no real benefit to creating
-a parallel implementation of it in rust) so the code above would require the following in a .c file.
-
-```
-extern driver_t foo_driver;
-
-DRIVER_MODULE(foo, simplebus, foo_driver, 0, 0);
-```
-
-## Defining a generic kobj class
-
-The `define_class!` and `method_table!` macros are the more generic equivalents of `DEFINE_CLASS`
-and creating a standalone method table. Using `define_class!` does not require implementing the
-`DeviceIf` trait for the driver type, but it does require implementing the `KobjLayout` trait.
+Unlike the versions in std the API surface is intentionally kept minimal here. Often it turns out
+that a lot of the functionality these types need can be provided by "`Deref/DerefMut` impls".  This
+crate defines those impls for these types and that allows them to be used like the pointee types
+transparently. For example, if `Foo` is a struct with a field `bar` and you have a `Box<Foo>` you
+can assign to the field using `my_boxed_foo.bar = new_value;`.
