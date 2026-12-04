@@ -1,6 +1,5 @@
 # Module makefiles include this in place of <bsd.kmod.mk>. The rust objects are linked into the
-# module through BLOB_OBJS so kmod.mk does not need to be patched. A kmod.mk with the
-# rust_mk_integration.diff hunk applied includes this file again; that second inclusion does nothing.
+# module through BLOB_OBJS so kmod.mk does not need to be patched.
 .if !defined(__KLD_SHARED)
 
 # kmod.mk expands BLOB_OBJS in the link dependency while it's parsed so these must be set before

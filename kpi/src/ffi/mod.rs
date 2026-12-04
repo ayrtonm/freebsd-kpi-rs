@@ -63,10 +63,12 @@ pub unsafe trait PinIndex<I>: Index<I> {
 unsafe impl<T, I: SliceIndex<[T]>> PinIndex<I> for [T] {}
 unsafe impl<T, I, const N: usize> PinIndex<I> for [T; N] where [T]: Index<I> {}
 
+// TODO: Remove this
 pub trait Embeds<T> {
     fn get_embedded(self: Pin<&Self>) -> Pin<&T>;
 }
 
+#[doc(hidden)]
 pub unsafe trait Refcounted {
     fn acquire_ref(t: &Self);
     // The pointee might be freed during this call so this can't take a &self

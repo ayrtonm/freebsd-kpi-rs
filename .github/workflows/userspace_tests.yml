@@ -16,21 +16,26 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
-    # Test with newest nightly known to work
-    - name: Run aarch64 tests with newest version known to work (1.93.0-nightly 2025-11-24)
+    # Test with the latest stable rustc
+    - name: Run aarch64 tests with latest stable
       working-directory: ./kpi
-      run: RUST_BACKTRACE=1 cargo +nightly-2025-11-24 test --verbose --lib --features aarch64_tests
+      run: |
+        rustup toolchain install stable --profile minimal
+        RUST_BACKTRACE=1 cargo +stable test --verbose --lib --features aarch64_tests
 
-    # Test with oldest nightly expected to work. Even older versions > 1.85.0 may be used to run
-    # userspace tests, but this is the oldest version that can build libcore with edition 2024.
-    - name: Run aarch64 tests with oldest version expected to work (1.90.0-nightly 2025-07-23)
+    # Test with the minimum supported rust version (MSRV) stated in the README
+    - name: Run aarch64 tests with the MSRV (1.89.0)
       working-directory: ./kpi
-      run: RUST_BACKTRACE=1 cargo +nightly-2025-07-23 test --verbose --lib --features aarch64_tests
+      run: |
+        rustup toolchain install 1.89.0 --profile minimal
+        RUST_BACKTRACE=1 cargo +1.89.0 test --verbose --lib --features aarch64_tests
 
     # Test with today's nightly
     - name: Run aarch64 tests with today's nightly
       working-directory: ./kpi
-      run: RUST_BACKTRACE=1 cargo +nightly test --verbose --lib --features aarch64_tests
+      run: |
+        rustup toolchain install nightly --profile minimal
+        RUST_BACKTRACE=1 cargo +nightly test --verbose --lib --features aarch64_tests
 
     # TODO: Add non-ofw device_probe to enable tests with x86 bindings
     - name: Check x86_64 build

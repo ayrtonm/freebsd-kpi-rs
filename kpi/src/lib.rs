@@ -47,8 +47,7 @@
 //! custom types.
 //!
 //! If a function is not available in [`prelude`], the C version can be accessed from the
-//! [`bindings`] module. This can be helpful for prototyping rust in the kernel, but consider
-//! adding a safe rust wrapper before proliferating the use of C functions across a codebase.
+//! [`bindings`] module.
 
 // This is only for userspace unit tests.
 #[cfg(feature = "std")]

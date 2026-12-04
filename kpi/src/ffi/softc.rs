@@ -44,6 +44,151 @@ use core::ptr::{NonNull, drop_in_place, null_mut};
 use core::sync::atomic::{AtomicPtr, AtomicUsize, Ordering, fence};
 use core::{fmt, ptr};
 
+/// A softc of type `T` managed by rust.
+///
+/// This determines the memory layout of all driver and char device softc managed by rust drivers.
+/// The driver-defined `T` is intentionally placed first to allow using rust drivers as subclasses
+/// of existing C drivers.
+///
+/// The `T` is followed by a few extra fields to support softc that are allocated/freed by newbus,
+/// allocated/freed manually for a char device or shared by both newbus and a char device.
+///
+/// The fields and methods of `T` can be accessed transparently which is the main way it's intended
+/// to be used. If a function takes a `Ptr<T>` (e.g. a callback argument) and you have a `&Softc<T>`
+/// you can call `sc.acquire_ptr()` to get a `Ptr` you can pass it. Note that newbus will check that
+/// there are no dangling softc `Ptr`s after `device_detach` so you have to make sure callbacks
+/// using them are quiesced to avoid a panic.
+///
+/// Other useful methods include `sc.device()` and `sc.cdev()` for `Device` and `CDev` references,
+/// respectively. If a method takes a `Pin<&Foo>` (e.g. `mtx_init` needs a `Pin<&Mutex<U>>`) you can
+/// use `sc.project().my_mtx_field` to get one of its fields as a pinned reference. If you need a
+/// pinned reference to the entire softc use `sc.as_pin()`.
+#[repr(C)]
+pub struct Softc<T> {
+    // This is the softc type specified by a driver or char device. It must be first to support
+    // subclass drivers. Note there may be padding between the end of the softc to ensure the next
+    // field is aligned to 8 bytes.
+    inner: T,
+    // Each field below has the same size as `void *` in C
+    // dev is only set in device_attach's init glue so we can soundly create a &mut to it there
+    dev: Option<NonNull<_device>>,
+    // This can change after init without the same synchronization as `dev` so it must be atomic
+    pub(crate) cdev: AtomicPtr<cdev>,
+    // This is only set during creation so it doesn't have to be atomic
+    pub(crate) mtype: Option<NonNull<malloc_type>>,
+    count: AtomicUsize,
+}
+
+unsafe impl<T: Sync> Sync for Softc<T> {}
+unsafe impl<T: Send> Send for Softc<T> {}
+
+impl<T> Softc<T> {
+    /// Allocates a new softc.
+    ///
+    /// You cannot call `sc.device()` because this is not managed by newbus and can only call
+    /// `sc.cdev()` after creating a cdev with `make_dev_args_init` and `make_dev_s`.
+    pub fn alloc<M: Malloc>(t: T, mtype: M, flags: MallocFlags) -> Ptr<Softc<T>> {
+        Softc::try_alloc(t, mtype, flags).unwrap()
+    }
+
+    /// Allocates a new softc, returning an error if `malloc` returns NULL.
+    ///
+    /// You cannot call `sc.device()` because this is not managed by newbus and can only call
+    /// `sc.cdev()` after creating a cdev with `make_dev_args_init` and `make_dev_s`.
+    pub fn try_alloc<M: Malloc>(t: T, mtype: M, flags: MallocFlags) -> Result<Ptr<Softc<T>>> {
+        let sc = Box::try_new(
+            Self {
+                inner: t,
+                dev: None,
+                cdev: AtomicPtr::new(null_mut()),
+                mtype: Some(NonNull::new(M::malloc_type().as_raw()).unwrap()),
+                count: AtomicUsize::new(1),
+            },
+            mtype,
+            flags,
+        )?;
+        let sc_ptr = Box::into_raw(sc);
+        let res = unsafe { Ptr::<Softc<T>>::from_raw(sc_ptr) };
+        Ok(res)
+    }
+
+    /// Get a `CDev` reference for the softc.
+    ///
+    /// Panics if this `Softc` wasn't passed to `make_dev_args_init` and `make_dev_s` or if the cdev
+    /// was already destroyed with `destroy_dev`.
+    pub fn cdev(&self) -> &CDev {
+        let ptr = self.cdev.load(Ordering::Acquire);
+        if ptr.is_null() {
+            panic!("softc does not have an associated *mut cdev");
+        }
+        // SAFETY: The lifetime of the return value is tied to the Ptr borrow (&self)
+        unsafe { ptr.cast::<CDev>().as_ref().unwrap() }
+    }
+
+    /// Get a `Device` reference for the softc.
+    ///
+    /// Panics if this `Softc` is not managed by newbus.
+    pub fn device(&self) -> &Device {
+        let ptr = match self.dev {
+            Some(nonnull_dev) => nonnull_dev.as_ptr(),
+            None => panic!("softc does not have an associated device_t"),
+        };
+        // SAFETY: The lifetime of the return value is tied to the Ptr borrow (&self)
+        unsafe { ptr.cast::<Device>().as_ref().unwrap() }
+    }
+
+    /// Get a pointer to the softc.
+    ///
+    /// If the softc is managed by newbus you must destroy the `Ptr` before `device_detach`. You can
+    /// do this by either letting it go out of scope, calling `drop(my_sc_ptr)` or quiescing the
+    /// callback that took a `Ptr<Softc<T>>` (as well as recursively destroying any `Ptr`s the
+    /// callback itself created). This is roughly what you have to do in C to avoid dangling
+    /// pointers except here it's actually checked to avoid the problems caused by use-after-frees.
+    pub fn acquire_ptr(&self) -> Ptr<Softc<T>> {
+        self.count.fetch_add(1, Ordering::Relaxed);
+        Ptr(NonNull::from_ref(self), PhantomData)
+    }
+
+    /// Get the softc as a pinned reference.
+    pub fn as_pin(&self) -> Pin<&T> {
+        unsafe { Pin::new_unchecked(&self.inner) }
+    }
+
+    /// Get a helper struct that provides access to the softc fields as pinned references.
+    ///
+    /// This is only available if the softc `T` struct was defined with the `define_pinned_struct!`
+    /// macro.
+    pub fn project(&self) -> T::ProjHelper<'_>
+    where
+        T: PinProject,
+    {
+        self.as_pin().project()
+    }
+
+    // Must be pub since device_detach glue calls it
+    #[doc(hidden)]
+    pub fn as_raw(sc: &Self) -> (*mut T, *mut AtomicUsize) {
+        let t_ptr = ptr::from_ref(&sc.inner).cast_mut();
+        (t_ptr, (&raw const sc.count).cast_mut())
+    }
+}
+
+// Formats a Softc<T> as if it were a `T`
+impl<T: Debug> Debug for Softc<T> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        Debug::fmt(&self.inner, f)
+    }
+}
+
+// Allows using a Softc<T> transparently as if it were a `T`
+impl<T> Deref for Softc<T> {
+    type Target = T;
+
+    fn deref(&self) -> &Self::Target {
+        &self.inner
+    }
+}
+
 unsafe impl<T> Refcounted for Softc<T> {
     fn acquire_ref(t: &Self) {
         t.count.fetch_add(1, Ordering::Relaxed);
@@ -71,112 +216,16 @@ unsafe impl<T> Refcounted for Softc<T> {
     }
 }
 
-/// The layout of the softc that Ptr and Ptr point to.
-///
-/// This determines the memory layout of all driver and char device softc managed by rust drivers.
-/// It uses repr(C) and the driver-defined T is intentionally placed first to allow using rust
-/// drivers as subclasses of existing C drivers.
-///
-/// This must be pub since define_driver! uses it for the KobjLayout trait impl, but it's not useful
-/// to users so it's marked as doc(hidden).
-#[doc(hidden)]
-#[repr(C)]
-pub struct Softc<T> {
-    // This is the softc type specified by a driver or char device. It must be first to support
-    // subclass drivers. Note there may be padding between the end of the softc to ensure the next
-    // field is aligned to 8 bytes.
-    inner: T,
-    // The type in these Option<T>s must be non-null so NULL is used as a niche value to represent
-    // None. That means the following fields are each the size of void *.
-    dev: Option<NonNull<_device>>,
-    // This can change after init without synchronization so it must be atomic
-    pub(crate) cdev: AtomicPtr<cdev>,
-    pub(crate) mtype: Option<NonNull<malloc_type>>,
-    count: AtomicUsize,
-}
-
-unsafe impl<T: Sync> Sync for Softc<T> {}
-unsafe impl<T: Send> Send for Softc<T> {}
-
-impl<T> Softc<T> {
-    pub fn alloc<M: Malloc>(t: T, mtype: M, flags: MallocFlags) -> Ptr<Softc<T>> {
-        Softc::try_alloc(t, mtype, flags).unwrap()
-    }
-
-    pub fn try_alloc<M: Malloc>(t: T, mtype: M, flags: MallocFlags) -> Result<Ptr<Softc<T>>> {
-        let sc = Box::try_new(
-            Self {
-                inner: t,
-                dev: None,
-                cdev: AtomicPtr::new(null_mut()),
-                mtype: Some(NonNull::new(M::malloc_type().as_raw()).unwrap()),
-                count: AtomicUsize::new(1),
-            },
-            mtype,
-            flags,
-        )?;
-        let sc_ptr = Box::into_raw(sc);
-        let res = unsafe { Ptr::<Softc<T>>::from_raw(sc_ptr) };
-        Ok(res)
-    }
-
-    /// Panics if this `Softc` is not attached to a cdev.
-    pub fn cdev(&self) -> &CDev {
-        let ptr = self.cdev.load(Ordering::Acquire);
-        if ptr.is_null() {
-            panic!("softc does not have an associated *mut cdev");
-        }
-        // SAFETY: The lifetime of the return value is tied to the Ptr borrow (&self)
-        unsafe { ptr.cast::<CDev>().as_ref().unwrap() }
-    }
-
-    /// Panics if this `Softc` is not attached to a device_t.
-    pub fn device(&self) -> &Device {
-        let ptr = match self.dev {
-            Some(nonnull_dev) => nonnull_dev.as_ptr(),
-            None => panic!("softc does not have an associated device_t"),
-        };
-        // SAFETY: The lifetime of the return value is tied to the Ptr borrow (&self)
-        unsafe { ptr.cast::<Device>().as_ref().unwrap() }
-    }
-
-    pub fn acquire_ptr(&self) -> Ptr<Softc<T>> {
-        self.count.fetch_add(1, Ordering::Relaxed);
-        Ptr(NonNull::from_ref(self), PhantomData)
-    }
-
-    pub fn as_pin(&self) -> Pin<&T> {
-        unsafe { Pin::new_unchecked(&self.inner) }
-    }
-
-    pub fn project(&self) -> T::ProjHelper<'_>
-    where
-        T: PinProject,
-    {
-        self.as_pin().project()
-    }
-
-    pub fn as_raw(sc: &Self) -> (*mut T, *mut AtomicUsize) {
-        let t_ptr = ptr::from_ref(&sc.inner).cast_mut();
-        (t_ptr, (&raw const sc.count).cast_mut())
-    }
-}
-
-impl<T: Debug> Debug for Softc<T> {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        Debug::fmt(&self.inner, f)
-    }
-}
-
-impl<T> Deref for Softc<T> {
-    type Target = T;
-
-    fn deref(&self) -> &Self::Target {
-        &self.inner
-    }
-}
-
 /// An uninitialized softc.
+///
+/// This is only ever passed in as an argument to `device_attach`. The only methods you need are
+/// `uninit_sc.device()` (analogous to `sc.device()`) and `uninit_sc.init()` which gives you a
+/// `&Softc<T>`. `init` must be called exactly once otherwise `device_attach` will panic.
+///
+/// Note that `&Softc<T>` that gets passed in to other kobj methods provides access to the same
+/// `&Device` so you don't need to explicitly have a field for the device in the softc `T` type.
+/// Operations that must be done in-place (e.g. `mtx_init` since it takes a pinned reference) must
+/// be done on after calling `init` by using the `&Softc<T>` it returns.
 #[repr(C)]
 pub struct Uninit<T>(UnsafeCell<MaybeUninit<Softc<T>>>);
 
@@ -197,6 +246,7 @@ impl<T> Uninit<T> {
         }
     }
 
+    /// Get a `Device` reference for the softc.
     pub fn device(&self) -> &Device {
         // We still can't make a reference to the entire Softc<T> so calling Softc::device
         // is not an option to get a device_t.
@@ -239,6 +289,7 @@ impl<T> Uninit<T> {
         unsafe { sc_ptr.as_ref().unwrap() }
     }
 
+    // Must be pub since device_attach glue calls it
     #[doc(hidden)]
     pub fn is_init(&self) -> bool {
         let sc_ptr: *mut Softc<T> = self.0.get().cast();
@@ -246,8 +297,35 @@ impl<T> Uninit<T> {
     }
 }
 
+/// A non-null pointer to a reference-counted type `T`.
+///
+/// This will usually be a softc (e.g. `Ptr<Softc<MyFooSoftc>>`), but also supports other types
+/// (e.g. `crhold` takes a `&Ucred` and returns a `Ptr<Ucred>`). Creating a new `Ptr` increments a
+/// refcount so they copies can only be made explicitly. To decrement the refcount either let the
+/// `Ptr` go out of scope, call `drop(my_ptr)` or quiesce the callback that it was passed to.
+///
+/// If you need to store a `Ptr` in a `static` variable or a softc field keep in mind that it's
+/// non-null. This means a plain `Ptr` field must start off initialized and for `static`s will never
+/// drop its refcount. This is usually not what you want (e.g. you can't get a softc `Ptr` until
+/// it's initialized so it couldn't have a plain `Ptr` field to itself). `Option<Ptr<T>>` is closer
+/// but it requires a mutable reference to clear it which softc and `static` variables cannot
+/// provide by themselves. For these cases you want a `PtrSlot` which can be set and cleared with
+/// shared references. If a softc needs a `Ptr` field which can be behind a lock `Option<Ptr<T>>` is
+/// appropriate.
+///
+/// Like `&Softc<T>`, `Ptr<T>` should mainly be used transparently as if it were a `T`. This means
+/// `Ptr<Softc<T>>` provides the usual `Softc` methods like `my_sc_ptr.device()` and access to any
+/// methods and fields in `T`.
+///
+/// If you have a softc `Ptr` and a function requires a pinned reference you can call
+/// `my_sc_ptr.pin()` to get a `Pin<&T>` or `my_sc_ptr.project().some_field` to get a
+/// `Pin<&SomeField>`. Non-softc `Ptr`s may not have these methods available.
+#[repr(C)]
+#[derive(Debug)]
+pub struct Ptr<T: Refcounted>(pub(crate) NonNull<T>, PhantomData<T>);
+
 impl<T> Ptr<Softc<T>> {
-    pub fn into_raw_with_count(t: Self) -> (*mut T, *mut AtomicUsize) {
+    pub(crate) fn into_raw_with_count(t: Self) -> (*mut T, *mut AtomicUsize) {
         let ptr = t.0.as_ptr();
         let count_ptr = unsafe { &raw mut (*ptr).count };
         forget(t);
@@ -265,10 +343,6 @@ impl<T> Ptr<Softc<T>> {
         self.as_pin().project()
     }
 }
-
-#[repr(C)]
-#[derive(Debug)]
-pub struct Ptr<T: Refcounted>(pub(crate) NonNull<T>, PhantomData<T>);
 
 impl<T: Refcounted> Ptr<T> {
     pub fn from_ref(t: &T) -> Self {
@@ -295,6 +369,7 @@ impl<T: Refcounted> Ptr<T> {
     }
 }
 
+// Releases the refcount when Ptr goes out of scope
 impl<T: Refcounted> Drop for Ptr<T> {
     fn drop(&mut self) {
         unsafe { T::release_ref(self.0) };
@@ -315,16 +390,26 @@ impl<T: Refcounted> Deref for Ptr<T> {
 unsafe impl<T: Refcounted + Sync + Send> Sync for Ptr<T> {}
 unsafe impl<T: Refcounted + Sync + Send> Send for Ptr<T> {}
 
-// Needs PhantomData<Ptr<T>> to get the Sync and Send bound correct
+/// An `Option<Ptr<T>>` that can be set and cleared with a shared reference.
+///
+/// Unlike `Ptr<T>`, `PtrSlot<T>` cannot be used directly like a `T`. You must call
+/// `my_ptr_slot.take()` to get an `Option<Ptr<T>>` and clear out the slot in the process. If the
+/// result is `Some(the_ptr)` you can use that transparently like a `T`. If you'll need to reuse the
+/// `Ptr` call `my_ptr_slot.swap(the_ptr)` afterwards to set the slot again. Use this if you need a
+/// softc with a pointer to itself and the field cannot be behind a lock.
 #[repr(C)]
 #[derive(Debug)]
 pub struct PtrSlot<T: Refcounted>(pub(crate) AtomicPtr<T>, PhantomData<Ptr<T>>);
 
 impl<T: Refcounted> PtrSlot<T> {
+    /// Creates an empty `PtrSlot`.
     pub const fn new() -> PtrSlot<T> {
         PtrSlot(AtomicPtr::new(null_mut()), PhantomData)
     }
 
+    /// Takes a `Ptr` out of the slot leaving it empty in the process.
+    ///
+    /// Returns `None` if the slot was already empty.
     pub fn take(&self) -> Option<Ptr<T>> {
         let ptr = self.0.swap(null_mut(), Ordering::Acquire);
         if ptr.is_null() {
@@ -333,6 +418,9 @@ impl<T: Refcounted> PtrSlot<T> {
         Some(unsafe { Ptr::from_raw(ptr) })
     }
 
+    /// Swaps a new `Ptr` into the slot returning whatever was previously there.
+    ///
+    /// Use this if you need to set the slot and just ignore the return value.
     pub fn swap(&self, ptr: Ptr<T>) -> Option<Ptr<T>> {
         let new_ptr = Ptr::into_raw(ptr);
         let old_ptr = self.0.swap(new_ptr, Ordering::AcqRel);
@@ -349,6 +437,7 @@ impl<T: Refcounted> Default for PtrSlot<T> {
     }
 }
 
+// When the PtrSlot goes out of scope this releases the `Ptr` refcount if the slot was not empty
 impl<T: Refcounted> Drop for PtrSlot<T> {
     fn drop(&mut self) {
         let _ptr = self.take();

@@ -171,7 +171,7 @@ define_interface! {
 /// This is used to match devices to drivers during autoconfiguration and allow drivers to handle
 /// system events such as suspend, resume and shutdown.
 ///
-/// All drivers defined by [`driver!`][crate::driver!] must implement this trait to at least define
+/// All drivers defined by [`driver!`][crate::driver] must implement this trait to at least define
 /// their softc type. Any methods left unimplemented will just panic if called.
 ///
 /// The softc type associated with each `DeviceIf` impl has the bounds `'static + Sync`. `'static`
