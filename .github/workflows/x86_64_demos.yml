@@ -15,7 +15,7 @@ jobs:
 
     - name: Get rust toolchain
       run: |
-        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- --default-toolchain nightly-2025-07-23 -y
+        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- --default-toolchain nightly-2025-07-23 -y --component rust-src
         cargo install bindgen-cli
 
     - name: Create environment
