@@ -285,6 +285,10 @@ impl<T: Refcounted> Ptr<T> {
         t.0.as_ptr()
     }
 
+    pub fn ptr_eq(a: &Self, b: &Self) -> bool {
+        a.0 == b.0
+    }
+
     pub fn into_raw(t: Self) -> *mut T {
         let ptr = t.0.as_ptr();
         forget(t);

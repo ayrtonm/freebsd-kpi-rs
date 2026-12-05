@@ -27,12 +27,16 @@
  */
 
 use crate::bindings::u_int;
-use crate::ffi::{Ptr, Refcounted};
+use crate::ffi::{PinProject, Ptr, Refcounted};
 use crate::malloc::{Malloc, MallocFlags};
 use crate::prelude::*;
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
+use core::fmt;
+use core::fmt::{Debug, Formatter};
 use core::marker::PhantomData;
+use core::ops::Deref;
+use core::pin::Pin;
 use core::ptr::{NonNull, drop_in_place};
 
 #[repr(C)]
@@ -42,14 +46,38 @@ pub struct InnerArc<T, M = M_DEVBUF> {
     _mtype: PhantomData<fn() -> M>,
 }
 
+impl<T, M> InnerArc<T, M> {
+    /// Get a pinned reference.
+    pub fn as_pin(&self) -> Pin<&T> {
+        unsafe { Pin::new_unchecked(&self.t) }
+    }
+
+    /// Get a helper struct that provides access to `T`'s fields as pinned references.
+    ///
+    /// This is only available if the `T` struct was defined with the `define_pinned_struct!` macro.
+    pub fn project(&self) -> T::ProjHelper<'_>
+    where
+        T: PinProject,
+    {
+        self.as_pin().project()
+    }
+}
+
+// Formats an InnerArc<T> as if it were a `T`
+impl<T: Debug> Debug for InnerArc<T> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        Debug::fmt(&self.t, f)
+    }
+}
+
 unsafe impl<T: Sync, M> Sync for InnerArc<T, M> {}
 unsafe impl<T: Send, M> Send for InnerArc<T, M> {}
 
 unsafe impl<T, M: Malloc> Refcounted for InnerArc<T, M> {
-    type Target = T;
+    type Target = Self;
 
-    fn ptr_target(t: &Self) -> &T {
-        &t.t
+    fn ptr_target(t: &Self) -> &Self {
+        t
     }
     fn acquire_ref(t: &Self) {
         unsafe { bindings::refcount_acquire(t.count.get()) };
@@ -63,6 +91,14 @@ unsafe impl<T, M: Malloc> Refcounted for InnerArc<T, M> {
             unsafe { free(inner_ptr.cast::<c_void>(), M::malloc_type()) }
         }
         last
+    }
+}
+
+impl<T> Deref for InnerArc<T> {
+    type Target = T;
+
+    fn deref(&self) -> &Self::Target {
+        &self.t
     }
 }
 
@@ -111,8 +147,19 @@ impl<T, M: Malloc> Arc<T, M> {
         }
     }
 
-    pub fn ptr_eq(t: &Self, other: &Self) -> bool {
-        t.0 == other.0
+    /// Get a pinned reference.
+    pub fn as_pin(&self) -> Pin<&T> {
+        self.deref().as_pin()
+    }
+
+    /// Get a helper struct that provides access to `T`'s fields as pinned references.
+    ///
+    /// This is only available if the `T` struct was defined with the `define_pinned_struct!` macro.
+    pub fn project(&self) -> T::ProjHelper<'_>
+    where
+        T: PinProject,
+    {
+        self.as_pin().project()
     }
 
     #[cfg(test)]
