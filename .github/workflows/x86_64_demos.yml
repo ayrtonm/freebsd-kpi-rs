@@ -3,6 +3,7 @@ name: Build x86_64 rust demo
 on:
   push:
     branches: [ "main" ]
+    paths-ignore: [ "**.md", "docs/**", "LICENSE" ]
 
 jobs:
   build:
@@ -15,7 +16,8 @@ jobs:
 
     - name: Get rust toolchain
       run: |
-        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- --default-toolchain nightly-2025-07-23 -y --component rust-src
+        rustup toolchain install stable --profile minimal -c rust-src -c rustfmt
+        rustup default stable
         cargo install bindgen-cli
 
     - name: Create environment
@@ -35,17 +37,6 @@ jobs:
       uses: actions/checkout@v5
       with:
         path: sys/rust
-
-    - name: Checkout rustc repo
-      uses: actions/checkout@v5
-      with:
-        repository: rust-lang/rust
-        ref: a7a1618e6c835f1f00940ad72203d05808209a0d
-        path: sys/rust/compiler
-
-    - name: Checkout rust library/stdarch
-      working-directory: sys/rust/compiler
-      run: git submodule update --depth 1 --init library/stdarch
 
     - name: Bootstrap bmake
       run: ./tools/build/make.py -j$NPROC $EXTRA_BUILD_ARGS TARGET=amd64 TARGET_ARCH=amd64 -n
