@@ -23,7 +23,7 @@ use kpi::sync::Checked;
 use kpi::sync::sx::SxLock;
 use kpi::vec::Vec;
 use kpi::{define_cdev, define_module, define_pinned_struct};
-use kpi::ffi::NullablePtr;
+use kpi::ffi::PtrSlot;
 
 use kpi::prelude::*;
 
@@ -164,7 +164,7 @@ impl CDevSw for EchoDev {
     }
 }
 
-static ECHODEV: NullablePtr<Softc<EchoDevSoftc>> = NullablePtr::new();
+static ECHODEV: PtrSlot<Softc<EchoDevSoftc>> = PtrSlot::new();
 
 impl Module for EchoDev {
     fn on_load(data: *mut c_void) -> Result<()> {

@@ -28,7 +28,7 @@
 
 use crate::ErrCode;
 use crate::bindings::{callout, callout_func_t, ich_func_t, intr_config_hook};
-use crate::ffi::{NullablePtr, Ptr, Refcounted, Softc};
+use crate::ffi::{Ptr, PtrSlot, Refcounted, Softc};
 use crate::module::MODULE_REFS;
 use crate::prelude::*;
 use core::cell::UnsafeCell;
@@ -101,7 +101,7 @@ pub type CalloutFn<T> = extern "C" fn(&<T as Refcounted>::Target);
 #[derive(Debug)]
 pub struct Callout<T: Refcounted> {
     inner: UnsafeCell<callout>,
-    ptr: NullablePtr<T>,
+    ptr: PtrSlot<T>,
 }
 
 unsafe impl<T: Refcounted> Sync for Callout<T> {}
@@ -112,7 +112,7 @@ impl<T: Refcounted> Callout<T> {
         let inner = UnsafeCell::new(callout::default());
         Self {
             inner,
-            ptr: NullablePtr::new(),
+            ptr: PtrSlot::new(),
         }
     }
 }
