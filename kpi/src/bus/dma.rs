@@ -31,7 +31,7 @@ use crate::bindings::{
     bus_addr_t, bus_dma_lock_t, bus_dma_segment_t, bus_dma_tag_t, bus_dmamap_t, bus_size_t,
 };
 use crate::device::Device;
-use crate::ffi::{Ptr, Softc};
+use crate::ffi::{Ptr, Refcounted};
 use crate::prelude::*;
 use core::any::TypeId;
 use core::ffi::{c_int, c_void};
@@ -40,7 +40,7 @@ use core::ops::{BitOr, Range};
 use core::ptr::null_mut;
 
 // This callback is invoked once per registration so just recreate the Ptr and let the callback drop it.
-pub type BusDmaMapFn<T> = extern "C" fn(Ptr<Softc<T>>, &bus_dma_segment_t, c_int, c_int);
+pub type BusDmaMapFn<T> = extern "C" fn(Ptr<T>, &bus_dma_segment_t, c_int, c_int);
 type RawBusDmaMapFn = unsafe extern "C" fn(*mut c_void, *mut bus_dma_segment_t, c_int, c_int);
 
 #[must_use]
@@ -282,13 +282,13 @@ pub mod wrappers {
     }
 
     /// Creates a mapping in device visible address space of buflen bytes of buf, associated with the DMA map map.
-    pub fn bus_dmamap_load<T, D>(
+    pub fn bus_dmamap_load<T: Refcounted, D>(
         dmat: BusDmaTag,
         map: BusDmaMap,
         kva: BusDmaMem<D>,
         len: bus_size_t,
         callback: Option<BusDmaMapFn<T>>,
-        arg: Ptr<Softc<T>>,
+        arg: Ptr<T>,
         flags: Option<BusDmaFlags>,
     ) -> Result<()> {
         let flags = match flags {

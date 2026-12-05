@@ -29,7 +29,7 @@
 use crate::ErrCode;
 use crate::bindings::{bus_size_t, resource, resource_spec};
 use crate::device::Device;
-use crate::ffi::{Ptr, Softc};
+use crate::ffi::{Ptr, Refcounted, Softc};
 use crate::kobj::{AsCType, AsRustType};
 use crate::module::MODULE_REFS;
 use crate::prelude::*;
@@ -37,9 +37,8 @@ use core::cell::UnsafeCell;
 use core::ffi::{c_int, c_void};
 use core::mem::transmute;
 use core::ops::BitOr;
-use core::pin::Pin;
-use core::ptr::{addr_of_mut, null_mut};
-use core::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
+use core::ptr::{self, addr_of_mut, null_mut};
+use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
 
 pub mod dma;
 
@@ -66,8 +65,8 @@ impl BitOr<ResFlags> for ResFlags {
 pub type RawFilterFn = Option<unsafe extern "C" fn(*mut c_void) -> i32>;
 type RawHandler = Option<unsafe extern "C" fn(*mut c_void)>;
 
-pub type FilterFn<T> = Option<extern "C" fn(&Softc<T>) -> Filter>;
-pub type Handler<T> = Option<extern "C" fn(&Softc<T>)>;
+pub type FilterFn<T> = Option<extern "C" fn(&T) -> Filter>;
+pub type Handler<T> = Option<extern "C" fn(&T)>;
 
 impl AsRustType<'_, Resource> for *mut resource {
     unsafe fn as_rust_type(&self) -> Resource {
@@ -150,15 +149,23 @@ pub struct Irq {
     pub res: *mut resource,
     pub cookie: UnsafeCell<*mut c_void>,
     count_ptr: AtomicPtr<AtomicUsize>,
+    busy: AtomicBool,
+}
+
+impl Irq {
+    fn new(res: *mut resource) -> Self {
+        Self {
+            res,
+            cookie: UnsafeCell::new(null_mut()),
+            count_ptr: AtomicPtr::new(null_mut()),
+            busy: AtomicBool::new(false),
+        }
+    }
 }
 
 impl Default for Irq {
     fn default() -> Self {
-        Self {
-            res: null_mut(),
-            cookie: UnsafeCell::new(null_mut()),
-            count_ptr: AtomicPtr::new(null_mut()),
-        }
+        Self::new(null_mut())
     }
 }
 
@@ -192,11 +199,7 @@ impl Resource {
         if self.ty != Some(SYS_RES_IRQ) {
             return Err(EDOOFUS);
         }
-        Ok(Irq {
-            res: self.res,
-            cookie: UnsafeCell::new(null_mut()),
-            count_ptr: AtomicPtr::new(null_mut()),
-        })
+        Ok(Irq::new(self.res))
     }
 
     pub fn into_register(self) -> Result<Register> {
@@ -291,64 +294,86 @@ pub mod wrappers {
         RF_UNMAPPED
     }
 
-    pub fn bus_setup_intr<T>(
+    pub fn bus_setup_intr<T: Refcounted + Send + Sync>(
         dev: &Device,
-        irq: Pin<&Irq>,
+        irq: &Irq,
         flags: c_int,
         filter: FilterFn<T>,
         handler: Handler<T>,
-        arg: Ptr<Softc<T>>,
+        arg: Ptr<T>,
     ) -> Result<()> {
-        let dev_ptr = dev.as_ptr();
         if filter.is_none() && handler.is_none() {
             return Err(EDOOFUS);
         }
+        let Some(count) = T::refcount(&arg) else {
+            return Err(EDOOFUS);
+        };
+        let count_ptr = ptr::from_ref(count).cast_mut();
+        if irq
+            .busy
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
+            return Err(EBUSY);
+        }
         if !irq.count_ptr.load(Ordering::Relaxed).is_null() {
+            irq.busy.store(false, Ordering::Release);
             return Err(EDOOFUS);
         }
         // SAFETY: These types are ABI-compatible
         let filter = unsafe { transmute::<FilterFn<T>, RawFilterFn>(filter) };
         // SAFETY: These types are ABI-compatible
         let handler = unsafe { transmute::<Handler<T>, RawHandler>(handler) };
-
-        let cookiep = irq.cookie.get();
-
-        let (arg_ptr, count_ptr) = Ptr::into_raw_with_count(arg);
+        let arg_ptr = Ptr::into_raw(arg);
         irq.count_ptr.store(count_ptr, Ordering::Relaxed);
-
+        MODULE_REFS.fetch_add(1, Ordering::Relaxed);
         let res = unsafe {
             bindings::bus_setup_intr(
-                dev_ptr,
+                dev.as_ptr(),
                 irq.res,
                 flags,
                 filter,
                 handler,
                 arg_ptr.cast::<c_void>(),
-                cookiep,
+                irq.cookie.get(),
             )
         };
         if res != 0 {
+            irq.count_ptr.store(null_mut(), Ordering::Relaxed);
+            drop(unsafe { Ptr::from_raw(arg_ptr) });
+            MODULE_REFS.fetch_sub(1, Ordering::Release);
+            irq.busy.store(false, Ordering::Release);
             return Err(ErrCode::from(res));
-        };
-        MODULE_REFS.fetch_add(1, Ordering::Relaxed);
+        }
+        irq.busy.store(false, Ordering::Release);
         Ok(())
     }
 
     pub fn bus_teardown_intr(dev: &Device, irq: &Irq) -> Result<()> {
-        let dev_ptr = dev.as_ptr();
-        let cookiep = irq.cookie.get();
-        let cookie = unsafe { *cookiep };
-        let count_ptr = irq.count_ptr.load(Ordering::Relaxed);
-        irq.count_ptr.store(null_mut(), Ordering::Relaxed);
-        let old = unsafe { (*count_ptr).fetch_sub(1, Ordering::Release) };
-        assert!(old != 1);
-        let res = unsafe { bindings::bus_teardown_intr(dev_ptr, irq.res, cookie) };
-        if res != 0 {
-            Err(ErrCode::from(res))
-        } else {
-            MODULE_REFS.fetch_sub(1, Ordering::Release);
-            Ok(())
+        if irq
+            .busy
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
+            return Err(EBUSY);
         }
+        let count_ptr = irq.count_ptr.load(Ordering::Relaxed);
+        if count_ptr.is_null() {
+            irq.busy.store(false, Ordering::Release);
+            return Err(EDOOFUS);
+        }
+        let cookie = unsafe { *irq.cookie.get() };
+        let res = unsafe { bindings::bus_teardown_intr(dev.as_ptr(), irq.res, cookie) };
+        if res != 0 {
+            irq.busy.store(false, Ordering::Release);
+            return Err(ErrCode::from(res));
+        }
+        unsafe { *irq.cookie.get() = null_mut() };
+        irq.count_ptr.store(null_mut(), Ordering::Relaxed);
+        unsafe { (*count_ptr).fetch_sub(1, Ordering::Release) };
+        MODULE_REFS.fetch_sub(1, Ordering::Release);
+        irq.busy.store(false, Ordering::Release);
+        Ok(())
     }
     pub fn rman_get_bustag(res: &Resource) -> bus_space_tag_t {
         unsafe { bindings::rman_get_bustag(res.res) }
@@ -503,7 +528,7 @@ mod tests {
             } else {
                 None
             };
-            bus_setup_intr(dev, sc.project().irq, 0, filter, handler, sc.acquire_ptr())
+            bus_setup_intr(dev, &sc.irq, 0, filter, handler, sc.acquire_ptr())
         }
     }
 
@@ -523,7 +548,7 @@ mod tests {
             });
             let dev = sc.device();
             assert_eq!(
-                bus_setup_intr(dev, sc.project().irq, 0, None, None, sc.acquire_ptr()),
+                bus_setup_intr(dev, &sc.irq, 0, None, None, sc.acquire_ptr()),
                 Err(EDOOFUS)
             );
             if ofw_bus_is_compatible(dev, c"irq_driver,set_both") {

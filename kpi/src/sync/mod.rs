@@ -26,10 +26,12 @@
  * SUCH DAMAGE.
  */
 
+use crate::bindings;
 use core::any::type_name;
 use core::cell::UnsafeCell;
 use core::fmt;
 use core::fmt::{Debug, Formatter};
+use core::marker::PhantomData;
 use core::mem::MaybeUninit;
 use core::ops::{Deref, DerefMut};
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -283,6 +285,37 @@ impl<T> Unchecked<T> {
 
     pub unsafe fn get_mut(&self) -> &mut T {
         unsafe { self.t.get().as_mut().unwrap() }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct RawSpinLock(AtomicBool);
+
+// PhantomData makes it !Send so it gets unlocked on the same CPU
+pub(crate) struct RawSpinLockGuard<'a>(&'a RawSpinLock, PhantomData<*const ()>);
+
+impl RawSpinLock {
+    pub const fn new() -> Self {
+        Self(AtomicBool::new(false))
+    }
+
+    pub fn lock(&self) -> RawSpinLockGuard<'_> {
+        unsafe { bindings::spinlock_enter() };
+        while self
+            .0
+            .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
+            core::hint::spin_loop();
+        }
+        RawSpinLockGuard(self, PhantomData)
+    }
+}
+
+impl Drop for RawSpinLockGuard<'_> {
+    fn drop(&mut self) {
+        self.0.0.store(false, Ordering::Release);
+        unsafe { bindings::spinlock_exit() };
     }
 }
 

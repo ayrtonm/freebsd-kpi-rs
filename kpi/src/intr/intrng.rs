@@ -31,7 +31,7 @@ use crate::bindings::{
 };
 use crate::bus::{Filter, Resource};
 use crate::device::{Device, DeviceIf};
-use crate::ffi::{ArrayCString, Ptr, Softc, SubClass};
+use crate::ffi::{ArrayCString, Ptr, Refcounted, Softc, SubClass};
 use crate::kobj::AsRustType;
 use crate::ofw::XRef;
 use crate::prelude::*;
@@ -60,7 +60,7 @@ impl AsRustType<'_, IntrRoot> for u32 {
     }
 }
 
-pub type IrqFilter<T> = extern "C" fn(&Softc<T>) -> Filter;
+pub type IrqFilter<T> = extern "C" fn(&T) -> Filter;
 
 define_interface! {
     in PicIf
@@ -341,16 +341,19 @@ pub mod wrappers {
         }
     }
 
-    pub fn intr_pic_claim_root<T>(
+    // This registers a callback but there's currently no way to quiesce/unregister it. This means
+    // if a softc is passed as the callback argument, that driver cannot be detached because there's
+    // no way to release the refcount of the Ptr that gets passed in.
+    pub fn intr_pic_claim_root<T: Refcounted>(
         dev: &Device,
         xref: XRef,
         filter: IrqFilter<T>,
-        arg: Ptr<Softc<T>>,
+        arg: Ptr<T>,
         root: IntrRoot,
     ) -> Result<()> {
         let xref = xref.0 as isize;
         let filter = unsafe { transmute::<Option<IrqFilter<T>>, intr_irq_filter_t>(Some(filter)) };
-        // FIXME: What is bus_setup_intr fails?
+        // Use into_raw instead of as_raw to consume the Ptr without releasing the refcount
         let arg_ptr = Ptr::into_raw(arg);
 
         let res = unsafe {

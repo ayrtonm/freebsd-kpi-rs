@@ -27,8 +27,8 @@
  */
 
 use crate::ErrCode;
-use crate::bindings::{task, taskqueue};
-use crate::ffi::{ArrayCString, Ptr, Softc};
+use crate::bindings::{task, taskqueue, task_fn_t};
+use crate::ffi::{ArrayCString, Ptr, PtrSlot, Refcounted};
 use crate::intr::Priority;
 use crate::malloc::MallocFlags;
 use crate::module::MODULE_REFS;
@@ -36,9 +36,10 @@ use crate::prelude::*;
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use core::marker::PhantomPinned;
+use core::mem::transmute;
 use core::pin::Pin;
 use core::ptr::null_mut;
-use core::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering, fence};
 
 /// A pointer to a taskqueue struct.
 ///
@@ -75,72 +76,69 @@ impl Drop for Taskqueue {
     }
 }
 
-pub type TaskFn<T> = extern "C" fn(&Softc<T>, u32);
+pub type TaskFn<T> = extern "C" fn(&T, u32);
 
 #[derive(Debug)]
-pub struct Task {
+pub struct Task<T: Refcounted> {
     inner: UnsafeCell<task>,
-    count_ptr: AtomicPtr<AtomicUsize>,
+    slot: PtrSlot<T>,
+    queue: AtomicPtr<taskqueue>,
+    enqueue_counter: AtomicUsize,
+    busy: AtomicBool,
     _pin: PhantomPinned,
 }
 
-unsafe impl Sync for Task {}
-unsafe impl Send for Task {}
+unsafe impl<T: Refcounted + Send + Sync> Sync for Task<T> {}
+unsafe impl<T: Refcounted + Send + Sync> Send for Task<T> {}
 
-impl Task {
-    const UNINIT: *mut AtomicUsize = null_mut();
-    const BUSY: *mut AtomicUsize = 1 as *mut AtomicUsize;
-
+impl<T: Refcounted> Task<T> {
     pub fn new() -> Self {
         Self {
             inner: UnsafeCell::new(task::default()),
-            count_ptr: AtomicPtr::new(null_mut()),
+            slot: PtrSlot::new(),
+            queue: AtomicPtr::new(null_mut()),
+            enqueue_counter: AtomicUsize::new(0),
+            busy: AtomicBool::new(false),
             _pin: PhantomPinned,
         }
     }
 
-    pub fn init<T: 'static + Sync>(&self, func: TaskFn<T>, arg: Ptr<Softc<T>>) -> Result<()> {
-        if self
-            .count_ptr
-            .compare_exchange(
-                Self::UNINIT,
-                Self::BUSY,
-                Ordering::Relaxed,
-                Ordering::Relaxed,
-            )
-            .is_err()
+    pub fn init(&self, func: TaskFn<T>, arg: Ptr<T>) -> Result<()> {
+        if self.busy.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).is_err()
         {
-            return Err(EDOOFUS);
+            return Err(EBUSY);
         }
-        let (ctx, count_ptr) = Ptr::into_raw_with_count(arg);
-        MODULE_REFS.fetch_add(1, Ordering::Relaxed);
-
+        if !self.slot.is_empty() || !self.queue.load(Ordering::SeqCst).is_null() {
+            self.busy.store(false, Ordering::Release);
+            return Err(EBUSY);
+        }
+        let ctx = Ptr::as_raw(&arg);
+        let func = unsafe { transmute::<Option<TaskFn<T>>, task_fn_t>(Some(func)) };
         unsafe {
             let c_task = self.inner.get();
             (*c_task).ta_context = ctx.cast::<c_void>();
-            (*c_task).ta_func = Some(core::mem::transmute(func));
+            (*c_task).ta_func = func;
         };
-
-        self.count_ptr.store(count_ptr, Ordering::Release);
+        MODULE_REFS.fetch_add(1, Ordering::Relaxed);
+        self.slot.swap(arg);
+        self.busy.store(false, Ordering::Release);
         Ok(())
     }
 }
 
-impl Drop for Task {
+impl<T: Refcounted> Default for Task<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T: Refcounted> Drop for Task<T> {
     fn drop(&mut self) {
-        unsafe {
-            let c_task = self.inner.get();
-            // TODO: According to _task.h this must be accessed while holding the queue lock.
-            // That will probably some slight changes on the C side
-            if (*c_task).ta_pending != 0 {
-                panic!("tried to drop enqueued task")
-            }
-            (*c_task).ta_context = null_mut();
+        if !self.queue.get_mut().is_null() {
+            panic!("Task dropped without calling taskqueue_drain")
         }
-        let count_ptr = self.count_ptr.load(Ordering::Relaxed);
-        if !count_ptr.is_null() {
-            let old = unsafe { (*count_ptr).fetch_sub(1, Ordering::Release) };
-            assert!(old != 1);
+        if let Some(ptr) = self.slot.take() {
+            drop(ptr);
             MODULE_REFS.fetch_sub(1, Ordering::Release);
         }
     }
@@ -227,24 +225,60 @@ pub mod wrappers {
         Ok(())
     }
 
-    pub fn taskqueue_enqueue(queue: &Taskqueue, ta: Pin<&Task>) -> Result<()> {
-        let count_ptr = ta.count_ptr.load(Ordering::Acquire);
-        if count_ptr.is_null() || count_ptr == Task::BUSY {
-            return Err(EDOOFUS);
-        }
+    pub fn taskqueue_enqueue<T: Refcounted>(queue: &Taskqueue, ta: Pin<&Task<T>>) -> Result<()> {
         let queuep = queue.ptr();
+        if queuep.is_null() {
+            return Err(EINVAL);
+        }
+        // increment first so drain waits
+        ta.enqueue_counter.fetch_add(1, Ordering::SeqCst);
+        fence(Ordering::SeqCst);
+        if ta.slot.is_empty() {
+            ta.enqueue_counter.fetch_sub(1, Ordering::SeqCst);
+            return Err(EINVAL);
+        }
+        if let Err(old_queue) = ta.queue.compare_exchange(null_mut(), queuep, Ordering::SeqCst, Ordering::SeqCst) {
+            if old_queue != queuep {
+                ta.enqueue_counter.fetch_sub(1, Ordering::SeqCst);
+                return Err(EBUSY);
+            }
+        }
         let c_task = ta.inner.get();
         let res = unsafe { bindings::taskqueue_enqueue(queuep, c_task) };
         if res != 0 {
+            ta.enqueue_counter.fetch_sub(1, Ordering::SeqCst);
             return Err(ErrCode::from(res));
         }
+        ta.enqueue_counter.fetch_sub(1, Ordering::SeqCst);
         Ok(())
     }
 
-    pub fn taskqueue_drain(queue: &Taskqueue, ta: Pin<&Task>) {
-        let queuep = queue.ptr();
-        let c_task = ta.inner.get();
-        unsafe { bindings::taskqueue_drain(queuep, c_task) };
+    pub fn taskqueue_drain<T: Refcounted>(queue: &Taskqueue, ta: Pin<&Task<T>>) -> Result<()> {
+        while ta.busy.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
+            core::hint::spin_loop();
+        }
+        let Some(ptr) = ta.slot.take() else {
+            ta.busy.store(false, Ordering::Release);
+            return Ok(())
+        };
+        fence(Ordering::SeqCst);
+        while ta.enqueue_counter.load(Ordering::SeqCst) != 0 {
+            core::hint::spin_loop();
+        }
+        let queuep = ta.queue.load(Ordering::SeqCst);
+        if !queuep.is_null() {
+            if queuep != queue.ptr() {
+                ta.slot.swap(ptr);
+                ta.busy.store(false, Ordering::Release);
+                return Err(EINVAL);
+            }
+            let c_task = ta.inner.get();
+            unsafe { bindings::taskqueue_drain(queuep, c_task) };
+        }
+        drop(ptr);
+        MODULE_REFS.fetch_sub(1, Ordering::Release);
+        ta.busy.store(false, Ordering::Release);
+        Ok(())
     }
 
     pub fn taskqueue_free(queue: &Taskqueue) -> Result<()> {

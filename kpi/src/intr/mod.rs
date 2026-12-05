@@ -31,12 +31,12 @@ use crate::bindings::{callout, callout_func_t, ich_func_t, intr_config_hook};
 use crate::ffi::{Ptr, PtrSlot, Refcounted, Softc};
 use crate::module::MODULE_REFS;
 use crate::prelude::*;
+use crate::sync::RawSpinLock;
 use core::cell::UnsafeCell;
 use core::ffi::{c_int, c_void};
 use core::marker::PhantomPinned;
 use core::mem::transmute;
 use core::pin::Pin;
-use core::ptr::null_mut;
 use core::sync::atomic::Ordering;
 
 #[cfg(feature = "intrng")]
@@ -54,44 +54,41 @@ pub struct IntrFlags(pub c_int);
 #[cfg(feature = "intrng")]
 pub use intrng::*;
 
-#[derive(Debug, Default)]
-pub struct ConfigHook {
+#[derive(Debug)]
+pub struct ConfigHook<T: Refcounted> {
     inner: UnsafeCell<intr_config_hook>,
+    slot: PtrSlot<T>,
     _marker: PhantomPinned,
 }
 
-unsafe impl Sync for ConfigHook {}
-unsafe impl Send for ConfigHook {}
+impl<T: Refcounted> Default for ConfigHook<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
-pub type ConfigHookFn<T> = extern "C" fn(&Softc<T>);
+// TODO: Check bounds
+unsafe impl<T: Refcounted> Sync for ConfigHook<T> {}
+unsafe impl<T: Refcounted> Send for ConfigHook<T> {}
 
-impl ConfigHook {
+pub type ConfigHookFn<T> = extern "C" fn(&T);
+
+impl<T: Refcounted> ConfigHook<T> {
     pub fn new() -> Self {
         let c_hook = intr_config_hook::default();
         Self {
             inner: UnsafeCell::new(c_hook),
+            slot: PtrSlot::new(),
             _marker: PhantomPinned,
-        }
-    }
-
-    pub fn init<T>(self: Pin<&Self>, func: ConfigHookFn<T>, arg: &Softc<T>) {
-        let c_hook = self.inner.get();
-        let (arg_ptr, _count_ptr) = Softc::as_raw(arg);
-        unsafe {
-            (*c_hook).ich_arg = arg_ptr.cast::<c_void>();
-            (*c_hook).ich_func = transmute::<Option<ConfigHookFn<T>>, ich_func_t>(Some(func));
         }
     }
 }
 
-impl Drop for ConfigHook {
+impl<T: Refcounted> Drop for ConfigHook<T> {
     fn drop(&mut self) {
-        let c_hook = self.inner.get();
-        unsafe {
-            if (*c_hook).ich_arg.is_null() {
-                return;
-            }
-        }
+        // C might hold pointers to self.inner so we need to disestablish a hook if it's dropped
+        // before it runs. If the slot is not empty its refcount gets released automatically in its
+        // drop
         config_intrhook_disestablish(self)
     }
 }
@@ -101,18 +98,25 @@ pub type CalloutFn<T> = extern "C" fn(&T);
 #[derive(Debug)]
 pub struct Callout<T: Refcounted> {
     inner: UnsafeCell<callout>,
-    ptr: PtrSlot<T>,
+    lock: RawSpinLock,
+    slot: PtrSlot<T>,
+    _marker: PhantomPinned,
 }
 
-unsafe impl<T: Refcounted> Sync for Callout<T> {}
-unsafe impl<T: Refcounted> Send for Callout<T> {}
+unsafe impl<T: Refcounted + Send + Sync> Sync for Callout<T> {}
+unsafe impl<T: Refcounted + Send + Sync> Send for Callout<T> {}
 
 impl<T: Refcounted> Callout<T> {
     pub fn new() -> Self {
-        let inner = UnsafeCell::new(callout::default());
+        let mut c = callout::default();
+        unsafe {
+            bindings::callout_init(&raw mut c, 1 /* always mpsafe */)
+        };
         Self {
-            inner,
-            ptr: PtrSlot::new(),
+            inner: UnsafeCell::new(c),
+            lock: RawSpinLock::new(),
+            slot: PtrSlot::new(),
+            _marker: PhantomPinned,
         }
     }
 }
@@ -126,7 +130,6 @@ impl<T: Refcounted> Default for Callout<T> {
 impl<T: Refcounted> Drop for Callout<T> {
     fn drop(&mut self) {
         callout_drain(self);
-        MODULE_REFS.fetch_sub(1, Ordering::Release);
     }
 }
 
@@ -224,64 +227,83 @@ pub mod wrappers {
     #[cfg(feature = "intrng")]
     pub use intrng::wrappers::*;
 
-    pub fn config_intrhook_establish(hook: Pin<&ConfigHook>) -> Result<()> {
-        if !cold() {
-            return Err(EPERM);
+    // C retains pointers to the hook so the arg needs Pin so Drop is guaranteed so run before the
+    // hook's memory is reused.
+    pub fn config_intrhook_establish<T: Refcounted>(
+        hook: Pin<&ConfigHook<T>>,
+        func: ConfigHookFn<T>,
+        arg: Ptr<T>,
+    ) -> Result<()> {
+        let arg_ptr = Ptr::as_raw(&arg);
+        // Check if there was already a pointer in the slot
+        if let Some(old) = hook.slot.swap(arg) {
+            // If there was then put it back and just drop the arg Ptr that was passed in
+            hook.slot.swap(old);
+            return Err(EBUSY);
         }
         let c_hook = hook.inner.get();
+        unsafe {
+            (*c_hook).ich_arg = arg_ptr.cast::<c_void>();
+            (*c_hook).ich_func = transmute::<Option<ConfigHookFn<T>>, ich_func_t>(Some(func));
+        }
         let res = unsafe { bindings::config_intrhook_establish(c_hook) };
         if res != 0 {
+            hook.slot.take();
             return Err(ErrCode::from(res));
         }
         Ok(())
     }
 
-    pub fn config_intrhook_disestablish(hook: &ConfigHook) {
-        let c_hook = hook.inner.get();
-        unsafe {
-            bindings::config_intrhook_disestablish(c_hook);
-            (*c_hook).ich_arg = null_mut();
+    pub fn config_intrhook_disestablish<T: Refcounted>(hook: &ConfigHook<T>) {
+        if let Some(_ptr) = hook.slot.take() {
+            unsafe { bindings::config_intrhook_disestablish(hook.inner.get()) };
         }
-    }
-
-    pub fn callout_init<T: Refcounted>(c: &Callout<T>) -> Result<()> {
-        unsafe {
-            bindings::callout_init(c.inner.get(), 1 /* always mpsafe */)
-        }
-        Ok(())
     }
 
     pub fn callout_drain<T: Refcounted>(c: &Callout<T>) {
+        let c_guard = c.lock.lock();
+        let slot_value = c.slot.take();
+        drop(c_guard);
+        let Some(ptr) = slot_value else {
+            return;
+        };
         let _res = unsafe { bindings::fn_callout_drain(c.inner.get()) };
+        drop(ptr);
+        MODULE_REFS.fetch_sub(1, Ordering::Release);
     }
 
     pub fn callout_reset<T: Refcounted>(
-        c: &Callout<T>,
+        c: Pin<&Callout<T>>,
         ticks: u32,
         func: CalloutFn<T>,
         arg: Ptr<T>,
     ) -> Result<()> {
-        let arg_ptr = Ptr::as_raw(&arg).cast::<c_void>();
-        let old_ptr = c.ptr.swap(arg);
-        if old_ptr.is_none() {
+        let ticks = ticks.try_into().map_err(|_| EINVAL)?;
+        let arg_ptr = Ptr::as_raw(&arg);
+        let _c_guard = c.lock.lock();
+        if c.slot.is_empty() {
+            c.slot.swap(arg);
             MODULE_REFS.fetch_add(1, Ordering::Relaxed);
-        }
+        } else if c.slot.matches_addr(arg_ptr) {
+            drop(arg);
+        } else {
+            return Err(EBUSY);
+        };
         let c_callout = c.inner.get();
-        let ticks = ticks.try_into().unwrap();
         let func = unsafe { transmute::<Option<CalloutFn<T>>, callout_func_t>(Some(func)) };
 
-        let res = unsafe { bindings::fn_callout_reset(c_callout, ticks, func, arg_ptr) };
-        if res != 0 {
-            return Err(ErrCode::from(res));
-        }
+        let _pending =
+            unsafe { bindings::fn_callout_reset(c_callout, ticks, func, arg_ptr.cast::<c_void>()) };
         Ok(())
     }
 
-    pub fn callout_schedule<T: Refcounted>(c: &Callout<T>, ticks: u32) -> Result<()> {
-        let res = unsafe { bindings::callout_schedule(c.inner.get(), ticks.try_into().unwrap()) };
-        if res != 0 {
-            return Err(ErrCode::from(res));
+    pub fn callout_schedule<T: Refcounted>(c: Pin<&Callout<T>>, ticks: u32) -> Result<()> {
+        let ticks = ticks.try_into().map_err(|_| EINVAL)?;
+        let _c_guard = c.lock.lock();
+        if c.slot.is_empty() {
+            return Err(EINVAL);
         }
+        let _pending = unsafe { bindings::callout_schedule(c.inner.get(), ticks) };
         Ok(())
     }
 
@@ -319,7 +341,7 @@ mod tests {
     define_pinned_struct! {
         #[repr(C)]
         pub struct HookSoftc {
-            hook: ConfigHook,
+            hook: ConfigHook<Softc<HookSoftc>>,
             _loud: LoudDrop,
         }
     }
@@ -335,8 +357,12 @@ mod tests {
             let hook = ConfigHook::new();
             let _loud = LoudDrop;
             let sc = uninit_sc.init(HookSoftc { hook, _loud });
-            sc.project().hook.init(hook_driver_deferred_attach, sc);
-            config_intrhook_establish(sc.project().hook).unwrap();
+            config_intrhook_establish(
+                sc.project().hook,
+                hook_driver_deferred_attach,
+                sc.acquire_ptr(),
+            )
+            .unwrap();
             Ok(())
         }
         fn device_detach(_sc: &Softc<Self::Softc>) -> Result<()> {

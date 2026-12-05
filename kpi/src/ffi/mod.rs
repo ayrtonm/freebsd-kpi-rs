@@ -31,6 +31,7 @@
 use core::ops::Index;
 use core::pin::Pin;
 use core::ptr::NonNull;
+use core::sync::atomic::AtomicUsize;
 use core::slice::SliceIndex;
 
 mod cstring;
@@ -65,6 +66,9 @@ unsafe impl<T, I, const N: usize> PinIndex<I> for [T; N] where [T]: Index<I> {}
 
 #[doc(hidden)]
 pub unsafe trait Refcounted {
+    fn refcount(_t: &Self) -> Option<&AtomicUsize> {
+        None
+    }
     fn acquire_ref(t: &Self);
     // The pointee might be freed during this call so this can't take a &self
     unsafe fn release_ref(ptr: NonNull<Self>) -> bool;

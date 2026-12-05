@@ -26,11 +26,9 @@
  * SUCH DAMAGE.
  */
 
-use crate::bindings::u_int;
 use crate::ffi::{PinProject, Ptr, Refcounted};
 use crate::malloc::{Malloc, MallocFlags};
 use crate::prelude::*;
-use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use core::fmt;
 use core::fmt::{Debug, Formatter};
@@ -38,11 +36,12 @@ use core::marker::PhantomData;
 use core::ops::Deref;
 use core::pin::Pin;
 use core::ptr::{NonNull, drop_in_place};
+use core::sync::atomic::{AtomicUsize, Ordering, fence};
 
 #[repr(C)]
 pub struct InnerArc<T, M = M_DEVBUF> {
     pub(crate) t: T,
-    pub(crate) count: UnsafeCell<u_int>,
+    pub(crate) count: AtomicUsize,
     _mtype: PhantomData<fn() -> M>,
 }
 
@@ -74,14 +73,17 @@ unsafe impl<T: Sync, M> Sync for InnerArc<T, M> {}
 unsafe impl<T: Send, M> Send for InnerArc<T, M> {}
 
 unsafe impl<T, M: Malloc> Refcounted for InnerArc<T, M> {
+    fn refcount(t: &Self) -> Option<&AtomicUsize> {
+        Some(&t.count)
+    }
     fn acquire_ref(t: &Self) {
-        unsafe { bindings::refcount_acquire(t.count.get()) };
+        t.count.fetch_add(1, Ordering::Relaxed);
     }
     unsafe fn release_ref(ptr: NonNull<Self>) -> bool {
         let inner_ptr = ptr.as_ptr();
-        let count_ptr = UnsafeCell::raw_get(unsafe { &raw const (*inner_ptr).count });
-        let last = unsafe { bindings::refcount_release(count_ptr) };
+        let last = unsafe { (*inner_ptr).count.fetch_sub(1, Ordering::Release) } == 1;
         if last {
+            fence(Ordering::Acquire);
             unsafe { drop_in_place(&raw mut (*inner_ptr).t) };
             unsafe { free(inner_ptr.cast::<c_void>(), M::malloc_type()) }
         }
@@ -129,13 +131,10 @@ impl<T, M: Malloc> Arc<T, M> {
                 let inner_ptr = nonnull_void_ptr.cast::<InnerArc<T, M>>();
                 let inner = InnerArc {
                     t,
-                    count: UnsafeCell::new(0),
+                    count: AtomicUsize::new(1),
                     _mtype: PhantomData,
                 };
                 unsafe { inner_ptr.as_ptr().write(inner) };
-                let count_ptr =
-                    UnsafeCell::raw_get(unsafe { &raw mut (*inner_ptr.as_ptr()).count });
-                unsafe { bindings::refcount_init(count_ptr, 1) };
                 Ok(unsafe { Ptr::from_raw(inner_ptr.as_ptr()) })
             }
             None => Err(ENOMEM),
@@ -158,10 +157,8 @@ impl<T, M: Malloc> Arc<T, M> {
     }
 
     #[cfg(test)]
-    pub(crate) fn snapshot_refcount(&self) -> u_int {
-        let inner_ptr = Ptr::as_raw(self);
-        let count_ptr = UnsafeCell::raw_get(unsafe { &raw const (*inner_ptr).count });
-        unsafe { bindings::refcount_load(count_ptr) }
+    pub(crate) fn snapshot_refcount(&self) -> usize {
+        self.count.load(Ordering::Relaxed)
     }
 }
 

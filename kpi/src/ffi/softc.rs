@@ -190,6 +190,9 @@ impl<T> Deref for Softc<T> {
 }
 
 unsafe impl<T> Refcounted for Softc<T> {
+    fn refcount(t: &Self) -> Option<&AtomicUsize> {
+        Some(&t.count)
+    }
     fn acquire_ref(t: &Self) {
         t.count.fetch_add(1, Ordering::Relaxed);
     }
@@ -325,13 +328,6 @@ impl<T> Uninit<T> {
 pub struct Ptr<T: Refcounted>(pub(crate) NonNull<T>, PhantomData<T>);
 
 impl<T> Ptr<Softc<T>> {
-    pub(crate) fn into_raw_with_count(t: Self) -> (*mut T, *mut AtomicUsize) {
-        let ptr = t.0.as_ptr();
-        let count_ptr = unsafe { &raw mut (*ptr).count };
-        forget(t);
-        (ptr.cast::<T>(), count_ptr)
-    }
-
     pub fn as_pin(&self) -> Pin<&T> {
         unsafe { Pin::new_unchecked(&self.0.as_ref().inner) }
     }
@@ -405,6 +401,15 @@ impl<T: Refcounted> PtrSlot<T> {
     /// Creates an empty `PtrSlot`.
     pub const fn new() -> PtrSlot<T> {
         PtrSlot(AtomicPtr::new(null_mut()), PhantomData)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.load(Ordering::Acquire).is_null()
+    }
+
+    pub fn matches_addr(&self, ptr: *mut T) -> bool {
+        let cur = self.0.load(Ordering::Acquire);
+        cur == ptr
     }
 
     /// Takes a `Ptr` out of the slot leaving it empty in the process.
