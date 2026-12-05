@@ -112,11 +112,6 @@ unsafe impl Sync for Ucred {}
 unsafe impl Send for Ucred {}
 
 unsafe impl Refcounted for Ucred {
-    type Target = Self;
-
-    fn ptr_target(t: &Self) -> &Self {
-        t
-    }
     fn acquire_ref(t: &Self) {
         unsafe { bindings::crhold(t.as_ptr()) };
     }

@@ -74,11 +74,6 @@ unsafe impl<T: Sync, M> Sync for InnerArc<T, M> {}
 unsafe impl<T: Send, M> Send for InnerArc<T, M> {}
 
 unsafe impl<T, M: Malloc> Refcounted for InnerArc<T, M> {
-    type Target = Self;
-
-    fn ptr_target(t: &Self) -> &Self {
-        t
-    }
     fn acquire_ref(t: &Self) {
         unsafe { bindings::refcount_acquire(t.count.get()) };
     }

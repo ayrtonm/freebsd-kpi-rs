@@ -96,7 +96,7 @@ impl Drop for ConfigHook {
     }
 }
 
-pub type CalloutFn<T> = extern "C" fn(&<T as Refcounted>::Target);
+pub type CalloutFn<T> = extern "C" fn(&T);
 
 #[derive(Debug)]
 pub struct Callout<T: Refcounted> {

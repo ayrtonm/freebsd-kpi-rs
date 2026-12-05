@@ -45,11 +45,6 @@ use core::sync::atomic::{AtomicPtr, AtomicUsize, Ordering, fence};
 use core::{fmt, ptr};
 
 unsafe impl<T> Refcounted for Softc<T> {
-    type Target = Self;
-
-    fn ptr_target(t: &Self) -> &Self {
-        t
-    }
     fn acquire_ref(t: &Self) {
         t.count.fetch_add(1, Ordering::Relaxed);
     }
@@ -307,13 +302,13 @@ impl<T: Refcounted> Drop for Ptr<T> {
 }
 
 impl<T: Refcounted> Deref for Ptr<T> {
-    type Target = T::Target;
+    type Target = T;
 
     fn deref(&self) -> &Self::Target {
         // SAFETY: The pointee is freed in device_detach, but the KPI glue for it panics if there is
         // an outstanding softc Ptr when it's ready to free it. The return value lifetime is tied
         // to the Ptr borrow.
-        T::ptr_target(unsafe { self.0.as_ref() })
+        unsafe { self.0.as_ref() }
     }
 }
 
