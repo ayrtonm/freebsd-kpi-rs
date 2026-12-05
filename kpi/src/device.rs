@@ -50,6 +50,11 @@ impl Debug for Device {
 }
 
 impl Device {
+    pub fn new_unchecked(dev: &device_t) -> &Device {
+        let ptr: device_t = *dev;
+        unsafe { ptr.cast::<Self>().as_ref().unwrap() }
+    }
+
     pub fn as_undetachable(&self) -> Result<&'static Device> {
         if !device_is_undetachable(self) {
             return Err(EDOOFUS);
@@ -81,20 +86,6 @@ impl BusyDevice {
 impl Drop for BusyDevice {
     fn drop(&mut self) {
         unsafe { bindings::device_unbusy(self.0) }
-    }
-}
-
-#[repr(C)]
-#[derive(Debug)]
-pub struct ChildDevice(device_t);
-
-impl ChildDevice {
-    pub unsafe fn new_unchecked(ptr: device_t) -> Self {
-        Self(ptr)
-    }
-
-    pub fn as_ptr(&self) -> device_t {
-        self.0
     }
 }
 
@@ -403,7 +394,7 @@ pub mod wrappers {
         }
     }
 
-    pub fn device_get_children(dev: &Device) -> Result<Box<[&Device], M_TEMP>> {
+    pub fn device_get_children(dev: &Device) -> Result<Box<[device_t], M_TEMP>> {
         let mut devlistp = null_mut();
         let mut devcountp = 0;
         let res = unsafe {
@@ -413,8 +404,7 @@ pub mod wrappers {
             return Err(ErrCode::from(res));
         }
         let children = unsafe {
-            Vec::from_raw(devlistp.cast::<&Device>(), devcountp.try_into().unwrap())
-                .try_into_boxed_slice(M_NOWAIT)?
+            Vec::from_raw(devlistp, devcountp.try_into().unwrap()).try_into_boxed_slice(M_NOWAIT)?
         };
         Ok(children)
     }
@@ -469,13 +459,13 @@ pub mod wrappers {
         dev: &Device,
         name: &'static CStr,
         unit: Option<u32>,
-    ) -> Result<ChildDevice> {
+    ) -> Result<device_t> {
         let unit = unit.unwrap_or(bindings::DEVICE_UNIT_ANY as u32);
         let child = unsafe { bindings::device_add_child(dev.as_ptr(), name.as_ptr(), unit as i32) };
         if child.is_null() {
             Err(ENULLPTR)
         } else {
-            Ok(unsafe { ChildDevice::new_unchecked(child) })
+            Ok(child)
         }
     }
 }
