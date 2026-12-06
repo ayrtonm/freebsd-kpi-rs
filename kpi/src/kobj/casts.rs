@@ -26,7 +26,7 @@
  * SUCH DAMAGE.
  */
 
-use crate::ffi::SubClass;
+use crate::ffi::{SubClass, Ptr, Refcounted};
 use crate::kobj::{AsCType, AsRustType};
 use core::ffi::c_void;
 use core::pin::Pin;
@@ -65,6 +65,13 @@ impl<'a, T> AsRustType<'a, &'a T> for *mut T {
     }
 }
 
+impl<'a, T: Refcounted> AsRustType<'a, Ptr<T>> for *mut T {
+    unsafe fn as_rust_type(&'a self) -> Ptr<T> {
+        let ptr = *self;
+        unsafe { Ptr::from_raw(ptr) }
+    }
+}
+
 impl<'a, T> AsRustType<'a, Option<&'a T>, Option<&'a T>> for *mut T {
     unsafe fn as_rust_type(&'a self) -> Option<&'a T> {
         unsafe { self.as_ref() }
@@ -81,6 +88,12 @@ impl<'a, T> AsRustType<'a, Pin<&'a T>, Pin<&'a T>> for *mut T {
 impl<'a, T> AsRustType<'a, &'a T, c_void> for *mut c_void {
     unsafe fn as_rust_type(&'a self) -> &'a T {
         unsafe { self.cast::<T>().as_ref().unwrap() }
+    }
+}
+
+impl<'a, T: Refcounted> AsRustType<'a, Ptr<T>, c_void> for *mut c_void {
+    unsafe fn as_rust_type(&'a self) -> Ptr<T> {
+        unsafe { Ptr::from_raw(self.cast::<T>()) }
     }
 }
 
