@@ -29,16 +29,16 @@
 use crate::ErrCode;
 use crate::bindings::{sglist, sglist_seg};
 use crate::boxed::Box;
+use crate::bus::dma::BusDmaMem;
+use crate::ffi::{Ptr, Refcounted};
 use crate::malloc::MallocFlags;
 use crate::prelude::*;
-use crate::vec::Vec;
+use core::cell::Cell;
 use core::ffi::c_void;
 use core::marker::PhantomData;
-use core::mem::{forget, size_of};
+use core::mem::size_of;
 use core::num::{Saturating, Wrapping};
-use core::ops::DerefMut;
-use core::sync::atomic::{AtomicPtr, Ordering};
-use core::{array, slice};
+use core::{array, ptr, slice};
 
 // TODO: drop the Copy bound to allow impl Pod for atomics
 /// Plain-ol-data which is valid for any bitpattern and has no implicit padding
@@ -72,129 +72,159 @@ unsafe impl Pod for () {}
 unsafe impl<T: 'static> Pod for PhantomData<T> {}
 
 // TODO: Move all Pod stuff somewhere else (maybe the ffi module)
-pub fn assert_is_pod<T: Pod>() {}
-
-/// A type owning data which may be appended to an sglist
-///
-/// # Implementation Safety
-///
-/// This may only be implemented for types that have unique access to data which is contiguous in
-/// the kernel virtual address space. The call to get_vaddr_range may modify this memory before it
-/// returns (e.g. the impl for Vec fills  it to capacity with T::Default), but it may not be
-/// acccessed again until SgBuffer::get_buffer is called. For types that own their data directly
-/// (e.g. Box, Vec) this is not a concern since SgBuffer owns the Appendable buffer. For types that
-/// implement Appendable but are a proxy for the real owner, the owner must ensure that it does not
-/// access or drop the memory while the proxy exists.
-pub unsafe trait Appendable {
-    fn get_vaddr_range(&mut self) -> (*mut c_void, usize);
-}
-
-unsafe impl<T: Pod> Appendable for Box<T> {
-    fn get_vaddr_range(&mut self) -> (*mut c_void, usize) {
-        let ptr = self.deref_mut() as *mut T;
-        (ptr.cast::<c_void>(), size_of::<T>())
-    }
-}
-
-unsafe impl<T: Default + Pod> Appendable for Vec<T> {
-    fn get_vaddr_range(&mut self) -> (*mut c_void, usize) {
-        let ptr = self.as_ptr().cast_mut();
-        self.fill_to_capacity(T::default());
-        let size = self.capacity() * size_of::<T>();
-        (ptr.cast::<c_void>(), size)
-    }
-}
-
-/// A handle to a buffer in a scatter-gather list
-///
-/// This has both ownership of the appended buffer and owns a refcount to the list. Since the buffer
-/// has aliasing pointers in the list this type does not allow access to the buffer until the list
-/// is reset. Once the list has been reset the buffer can be accessed by calling
-/// `list_buffer.get_buffer()`.
-pub struct SgBuffer<B: Appendable> {
-    // The Option is only necessary to allow taking `buffer` out of the SgBuffer.
-    buffer: Option<B>,
-    list: AtomicPtr<sglist>,
-}
-
-unsafe impl<T: Send + Appendable> Send for SgBuffer<T> {}
-unsafe impl<T: Send + Appendable> Sync for SgBuffer<T> {}
-
-impl<B: Appendable> SgBuffer<B> {
-    /// Create a handle to a buffer in a scatter-gather list.
-    fn new(buffer: B, sg: &SgList) -> Self {
-        // Grab a refcount to the sglist
-        sglist_hold(sg);
-        Self {
-            buffer: Some(buffer),
-            list: AtomicPtr::new(sg.list.load(Ordering::Relaxed)),
-        }
-    }
-
-    pub fn get_buffer(mut self) -> B {
-        let len = unsafe { bindings::sglist_length(self.list.load(Ordering::Relaxed)) };
-        if len != 0 {
-            panic!("Must call sglist_reset before calling SgBuffer::get_buffer")
-        }
-        // Should not panic because SgBuffer::new always sets this to Some
-        self.buffer.take().unwrap()
-        // Drop impl calls sglist_free to release the sglist refcount
-    }
-}
-
-impl<B: Appendable> Drop for SgBuffer<B> {
-    fn drop(&mut self) {
-        let len = unsafe { bindings::sglist_length(self.list.load(Ordering::Relaxed)) };
-        if len != 0 {
-            panic!("Must call sglist_reset before dropping an SgBuffer")
-        }
-        // Drop the refcount grabbed in the constructor
-        unsafe { bindings::sglist_free(self.list.load(Ordering::Relaxed)) };
-    }
-}
-
-pub struct SgList {
-    list: AtomicPtr<sglist>,
-}
-
-impl SgList {
-    pub unsafe fn from_raw(ptr: *mut sglist) -> Self {
-        Self {
-            list: AtomicPtr::new(ptr),
-        }
-    }
-
-    pub fn into_raw(x: Self) -> *mut sglist {
-        let res = x.as_ptr();
-        forget(x);
-        res
-    }
-
-    pub fn new(nsegs: usize, flags: MallocFlags) -> Result<Self> {
-        let list = unsafe { bindings::sglist_alloc(nsegs.try_into().unwrap(), flags.0) };
-        if list.is_null() {
-            return Err(ENULLPTR);
-        }
-        let list = AtomicPtr::new(list);
-        Ok(Self { list })
-    }
-
-    pub fn as_ptr(&self) -> *mut sglist {
-        self.list.load(Ordering::Relaxed)
-    }
-}
-
-impl Drop for SgList {
-    fn drop(&mut self) {
-        // If any buffers were appended they also hold refcounts to the sglist just in case
-        unsafe { bindings::sglist_free(self.as_ptr()) }
-    }
-}
+pub const fn assert_is_pod<T: Pod>() {}
 
 #[cfg(feature = "freebsd_15")]
 type SgListSegSize = u16;
 #[cfg(feature = "freebsd_main")]
 type SgListSegSize = u32;
+
+pub struct SgContext<T, U: Refcounted> {
+    data: T,
+    dma_owner: Cell<Option<Ptr<U>>>,
+}
+
+impl<T, U: Refcounted> SgContext<T, U> {
+    pub fn new(data: T, flags: MallocFlags) -> Result<Box<Self, M_DEVBUF>> {
+        let dma_owner = Cell::new(None);
+        Box::try_new(Self { data, dma_owner }, M_DEVBUF, flags)
+    }
+
+    pub fn data(&self) -> &T {
+        &self.data
+    }
+}
+
+pub struct SgList<T, U: Refcounted, const N: usize> {
+    ctx: Box<SgContext<T, U>, M_DEVBUF>,
+    sg: Cell<sglist>,
+    segs: Cell<[sglist_seg; N]>,
+    read_end: Cell<Option<SgListSegSize>>,
+}
+
+impl<T, U: Refcounted, const N: usize> SgList<T, U, N> {
+    pub fn new(ctx: Box<SgContext<T, U>, M_DEVBUF>) -> Self {
+        const {
+            assert!(N <= u16::MAX as usize);
+        }
+        ctx.dma_owner.set(None);
+        let mut sg = sglist::default();
+        sg.sg_maxseg = N.try_into().unwrap();
+        Self {
+            ctx,
+            sg: Cell::new(sg),
+            segs: Cell::new([sglist_seg::default(); N]),
+            read_end: Cell::new(None),
+        }
+    }
+
+    pub fn data(&self) -> &T {
+        self.ctx.data()
+    }
+
+    fn check_in_data<V>(&self, src: &V) -> Result<()> {
+        let start = ptr::from_ref(&self.ctx.data).addr();
+        let src = ptr::from_ref(src).addr();
+        if src < start || src + size_of::<V>() > start + size_of::<T>() {
+            return Err(EINVAL);
+        }
+        Ok(())
+    }
+
+    fn append_raw_readable(&self, ptr: *mut c_void, len: usize) -> Result<()> {
+        if self.read_end.get().is_some() {
+            return Err(EINVAL);
+        }
+        if len == 0 {
+            return Ok(());
+        }
+        let res = unsafe { bindings::sglist_append(self.as_ptr(), ptr, len) };
+        if res != 0 {
+            return Err(ErrCode::from(res));
+        }
+        Ok(())
+    }
+
+    fn append_raw_writeable(&self, ptr: *mut c_void, len: usize) -> Result<()> {
+        if len == 0 {
+            return Ok(());
+        }
+        if self.read_end.get().is_some() {
+            let res = unsafe { bindings::sglist_append(self.as_ptr(), ptr, len) };
+            if res != 0 {
+                return Err(ErrCode::from(res));
+            }
+            return Ok(());
+        }
+        let start = self.sg.get().sg_nseg;
+        if start as usize >= N {
+            return Err(EFBIG);
+        }
+        let mut tail = sglist::default();
+        tail.sg_segs = self.segs.as_ptr().cast::<sglist_seg>().wrapping_add(start as usize);
+        tail.sg_maxseg = (N - start as usize) as SgListSegSize;
+        let res = unsafe { bindings::sglist_append(&raw mut tail, ptr, len) };
+        if res != 0 {
+            return Err(ErrCode::from(res));
+        }
+        let mut sg = self.sg.get();
+        sg.sg_nseg += tail.sg_nseg;
+        self.sg.set(sg);
+        self.read_end.set(Some(start));
+        Ok(())
+    }
+
+    pub fn append_readable<V: Pod>(&self, src: &V) -> Result<()> {
+        self.check_in_data(src)?;
+        let ptr = ptr::from_ref(src).cast_mut().cast::<c_void>();
+        self.append_raw_readable(ptr, size_of::<V>())
+    }
+
+    pub fn append_writeable<V: Pod>(&self, src: &V) -> Result<()> {
+        self.check_in_data(src)?;
+        let ptr = ptr::from_ref(src).cast_mut().cast::<c_void>();
+        self.append_raw_writeable(ptr, size_of::<V>())
+    }
+
+    pub fn append_readable_dma(&self, mem: BusDmaMem<U>) -> Result<()> {
+        let (ptr, len, dma_owner) = BusDmaMem::into_parts(mem);
+        let held = self.ctx.dma_owner.replace(None);
+        if let Some(held_ptr) = &held {
+            if !Ptr::ptr_eq(held_ptr, &dma_owner) {
+                self.ctx.dma_owner.set(held);
+                return Err(EBUSY);
+            }
+        }
+        if let Err(e) = self.append_raw_readable(ptr.as_ptr().cast::<c_void>(), len) {
+            self.ctx.dma_owner.set(held);
+            return Err(e);
+        }
+        self.ctx.dma_owner.set(Some(held.unwrap_or(dma_owner)));
+        Ok(())
+    }
+
+    pub fn as_ptr(&self) -> *mut sglist {
+        let mut sg = self.sg.get();
+        sg.sg_segs = self.segs.as_ptr().cast::<sglist_seg>();
+        self.sg.set(sg);
+        self.sg.as_ptr()
+    }
+
+    pub fn nseg_readable(&self) -> u32 {
+        self.read_end.get().unwrap_or(self.sg.get().sg_nseg) as u32
+    }
+
+    pub fn nseg_writeable(&self) -> u32 {
+        match self.read_end.get() {
+            Some(r) => (self.sg.get().sg_nseg - r) as u32,
+            None => 0,
+        }
+    }
+
+    pub fn context_ptr(&self) -> *mut SgContext<T, U> {
+        self.ctx.0.as_ptr()
+    }
+}
 
 pub struct LocalSgList<'a, const N: usize> {
     sg: sglist,
@@ -298,55 +328,5 @@ impl<'a, const N: usize> LocalSgList<'a, N> {
             self.read_end = Some(nseg_readable);
         }
         Ok(())
-    }
-}
-
-#[doc(inline)]
-pub use wrappers::*;
-
-#[doc(hidden)]
-pub mod wrappers {
-    use super::*;
-
-    /// Creates a new scatter-gather list with `nsegs` segments.
-    pub fn sglist_alloc(nsegs: usize, flags: MallocFlags) -> Result<SgList> {
-        SgList::new(nsegs, flags)
-    }
-
-    /// Append the virtual addresses spanned by `buffer` to the scatter-gather list.
-    ///
-    /// Returns an `SgBuffer` to access the buffer after the list has been reset. Dropping an
-    /// `SgBuffer` before the SgList is reset panics (because we can't free the appended buffer
-    /// while it's in the list and potentially being accessed) so the result of this function
-    /// must always be assigned to a `let` binding to avoid panicking.
-    pub fn sglist_append<B: Appendable>(
-        sg: &mut SgList,
-        buffer_opt: &mut Option<B>,
-    ) -> Result<SgBuffer<B>> {
-        let mut buffer = match buffer_opt.take() {
-            Some(buffer) => buffer,
-            None => {
-                return Err(EDOOFUS);
-            }
-        };
-        let (ptr, size) = buffer.get_vaddr_range();
-        let res = unsafe { bindings::sglist_append(sg.list.load(Ordering::Relaxed), ptr, size) };
-        if res != 0 {
-            buffer_opt.replace(buffer);
-            return Err(ErrCode::from(res));
-        }
-        Ok(SgBuffer::new(buffer, sg))
-    }
-
-    pub fn sglist_reset(sg: &mut SgList) {
-        unsafe { bindings::sglist_reset(sg.list.load(Ordering::Relaxed)) }
-    }
-
-    pub fn sglist_length(sg: &SgList) -> usize {
-        unsafe { bindings::sglist_length(sg.list.load(Ordering::Relaxed)) }
-    }
-
-    pub fn sglist_hold(sg: &SgList) {
-        unsafe { bindings::sglist_hold(sg.list.load(Ordering::Relaxed)) };
     }
 }

@@ -219,9 +219,6 @@ pub mod prelude {
     pub use crate::bus::wrappers::*;
 
     #[doc(inline)]
-    pub use crate::collections::wrappers::*;
-
-    #[doc(inline)]
     pub use crate::cdev::wrappers::*;
 
     #[doc(inline)]

@@ -34,6 +34,7 @@ use core::fmt::{Debug, Formatter};
 use core::marker::PhantomData;
 use core::mem::MaybeUninit;
 use core::ops::{Deref, DerefMut};
+use core::pin::Pin;
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 /// Rust-style atomic reference counting with memory backed malloc(9)
@@ -110,6 +111,23 @@ impl<T> OnceInit<T> {
 
     pub fn is_init(&self) -> bool {
         self.state.load(Ordering::Relaxed) == ONCE_INIT_COMPLETE
+    }
+
+    pub fn get_mut(&mut self) -> &mut T {
+        assert!(*self.state.get_mut() == ONCE_INIT_COMPLETE);
+        unsafe { self.t.get_mut().assume_init_mut() }
+    }
+
+    pub fn get_pin(self: Pin<&Self>) -> Pin<&T> {
+        unsafe { self.map_unchecked(|t| t.get()) }
+    }
+}
+
+impl<T> Drop for OnceInit<T> {
+    fn drop(&mut self) {
+        if *self.state.get_mut() == ONCE_INIT_COMPLETE {
+            unsafe { self.t.get_mut().assume_init_drop() };
+        }
     }
 }
 

@@ -37,7 +37,7 @@ use core::any::TypeId;
 use core::ffi::{c_int, c_void};
 use core::mem::transmute;
 use core::ops::{BitOr, Range};
-use core::ptr::null_mut;
+use core::ptr::{NonNull, null_mut};
 
 // This callback is invoked once per registration so just recreate the Ptr and let the callback drop it.
 pub type BusDmaMapFn<T> = extern "C" fn(Ptr<T>, &bus_dma_segment_t, c_int, c_int);
@@ -128,6 +128,12 @@ impl BusDmaTagBuilder {
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub struct BusDmaTag(bus_dma_tag_t);
 
+impl BusDmaTag {
+    pub fn as_ptr(&self) -> bus_dma_tag_t {
+        self.0
+    }
+}
+
 unsafe impl Sync for BusDmaTag {}
 unsafe impl Send for BusDmaTag {}
 
@@ -178,27 +184,43 @@ impl Default for BusDmaMap {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct BusDmaMem<T = c_void>(*mut T);
+pub struct BusDmaKva<T = c_void>(*mut T);
 
-unsafe impl<T> Send for BusDmaMem<T> {}
-unsafe impl<T> Sync for BusDmaMem<T> {}
+unsafe impl<T> Send for BusDmaKva<T> {}
+unsafe impl<T> Sync for BusDmaKva<T> {}
 
-impl<T> Copy for BusDmaMem<T> {}
-impl<T> Clone for BusDmaMem<T> {
+impl<T> Copy for BusDmaKva<T> {}
+impl<T> Clone for BusDmaKva<T> {
     fn clone(&self) -> Self {
         Self(self.0)
     }
 }
 
-impl<T> Default for BusDmaMem<T> {
+impl<T> Default for BusDmaKva<T> {
     fn default() -> Self {
         Self(null_mut())
     }
 }
 
-impl<T> BusDmaMem<T> {
+impl<T> BusDmaKva<T> {
     pub fn as_ptr(&self) -> *mut T {
         self.0
+    }
+}
+
+pub struct BusDmaMem<U: Refcounted> {
+    ptr: NonNull<u8>,
+    len: usize,
+    owner: Ptr<U>,
+}
+
+impl<U: Refcounted> BusDmaMem<U> {
+    pub unsafe fn new(owner: Ptr<U>, ptr: NonNull<u8>, len: usize) -> Self {
+        Self { ptr, len, owner }
+    }
+
+    pub(crate) fn into_parts(mem: Self) -> (NonNull<u8>, usize, Ptr<U>) {
+        (mem.ptr, mem.len, mem.owner)
     }
 }
 
@@ -285,7 +307,7 @@ pub mod wrappers {
     pub fn bus_dmamap_load<T: Refcounted, D>(
         dmat: BusDmaTag,
         map: BusDmaMap,
-        kva: BusDmaMem<D>,
+        kva: BusDmaKva<D>,
         len: bus_size_t,
         callback: Option<BusDmaMapFn<T>>,
         arg: Ptr<T>,
@@ -324,7 +346,7 @@ pub mod wrappers {
     pub fn bus_dmamem_alloc<T>(
         dmat: BusDmaTag,
         flags: BusDmaFlags,
-    ) -> Result<(BusDmaMap, BusDmaMem<T>)> {
+    ) -> Result<(BusDmaMap, BusDmaKva<T>)> {
         let mut map: bus_dmamap_t = null_mut();
         let mut vaddr: *mut c_void = null_mut();
         let res =
@@ -336,12 +358,12 @@ pub mod wrappers {
                 map,
                 from_dmamem: true,
             };
-            let mem = BusDmaMem(vaddr.cast::<T>());
+            let mem = BusDmaKva(vaddr.cast::<T>());
             Ok((map, mem))
         }
     }
 
-    pub fn bus_dmamem_free(tag: BusDmaTag, mem: BusDmaMem, map: BusDmaMap) -> Result<()> {
+    pub fn bus_dmamem_free(tag: BusDmaTag, mem: BusDmaKva, map: BusDmaMap) -> Result<()> {
         if !map.from_dmamem {
             return Err(EDOOFUS);
         }

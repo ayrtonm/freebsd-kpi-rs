@@ -184,7 +184,7 @@ macro_rules! define_pod_struct {
         $vis struct $name {
             $($(#[$field_attr])* $field_vis $field: $field_ty),*
         }
-        const _ASSERT_FIELD_SIZES_ADD_UP_TO_TOTAL_SIZE: () = {
+        const _: () = {
             $($crate::collections::assert_is_pod::<$field_ty>();)*
             use core::mem::size_of;
             assert!(
