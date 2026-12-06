@@ -26,7 +26,7 @@
  * SUCH DAMAGE.
  */
 
-use crate::ffi::{Embeds, PinProject};
+use crate::ffi::PinProject;
 use core::cell::UnsafeCell;
 use core::fmt;
 use core::fmt::{Debug, Formatter};
@@ -141,11 +141,5 @@ impl<B, F> Deref for SubClass<B, F> {
 impl<B, F> DerefMut for SubClass<B, F> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.sub_fields
-    }
-}
-
-impl<T, B, F: Embeds<T>> Embeds<T> for SubClass<B, F> {
-    fn get_embedded(self: Pin<&Self>) -> Pin<&T> {
-        self.as_pin().get_embedded()
     }
 }
