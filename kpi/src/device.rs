@@ -27,7 +27,6 @@
  */
 
 use crate::bindings::{_device, DS_ATTACHED, device_state_t, device_t, driver_t, kobjop_desc};
-use crate::boxed::Box;
 use crate::driver::Driver;
 use crate::ffi::{ArrayCString, Ptr, Softc, Uninit};
 use crate::kobj::{AsCType, AsRustType, rust_driver_marker_desc};
@@ -394,7 +393,7 @@ pub mod wrappers {
         }
     }
 
-    pub fn device_get_children(dev: &Device) -> Result<Box<[device_t], M_TEMP>> {
+    pub fn device_get_children(dev: &Device) -> Result<Vec<device_t, M_TEMP>> {
         let mut devlistp = null_mut();
         let mut devcountp = 0;
         let res = unsafe {
@@ -403,8 +402,11 @@ pub mod wrappers {
         if res != 0 {
             return Err(ErrCode::from(res));
         }
-        let children = unsafe {
-            Vec::from_raw(devlistp, devcountp.try_into().unwrap()).try_into_boxed_slice(M_NOWAIT)?
+        let num_children: usize = devcountp.try_into().map_err(|_| EINVAL)?;
+        let children = if num_children == 0 {
+            Vec::new()
+        } else {
+            unsafe { Vec::from_raw(devlistp, num_children) }
         };
         Ok(children)
     }
