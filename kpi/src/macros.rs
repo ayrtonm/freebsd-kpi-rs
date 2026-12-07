@@ -36,11 +36,32 @@ macro_rules! gen_enum {
         }
     };
 }
+
+// new_ty must have the form `struct Foo(repr_ty)`
 #[macro_export]
 macro_rules! gen_newtype {
     ($new_ty:ident as $repr_ty:ty, $($macro_name:ident$(,)?)*) => {
         $(pub const $macro_name: $new_ty = $new_ty($crate::bindings::$macro_name as $repr_ty);)*
     };
+}
+// new_ty must have the same form as gen_newtype parameter
+#[macro_export]
+macro_rules! gen_bitflag_ops {
+    ($new_ty:ident) => {
+        impl core::ops::BitOr<$new_ty> for $new_ty {
+            type Output = $new_ty;
+        
+            fn bitor(self, rhs: $new_ty) -> $new_ty {
+                Self(self.0 | rhs.0)
+            }
+        }
+
+        impl $new_ty {
+            pub fn contains(&self, flag: $new_ty) -> bool {
+                self.0 & flag.0 != 0
+            }
+        }
+    }
 }
 
 /// Accesses the base class in a [`SubClass`][crate::ffi::SubClass] using C-like syntax.

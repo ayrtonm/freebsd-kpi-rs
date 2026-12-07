@@ -29,7 +29,6 @@
 use crate::bindings;
 use crate::bindings::malloc_type;
 use core::ffi::{c_int, c_void};
-use core::ops::BitOr;
 use core::ptr::null_mut;
 
 #[repr(C)]
@@ -42,6 +41,8 @@ impl Default for MallocFlags {
     }
 }
 
+gen_bitflag_ops!(MallocFlags);
+
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct MallocType(*mut malloc_type);
@@ -53,20 +54,6 @@ impl MallocType {
 
     pub(crate) fn as_raw(self) -> *mut malloc_type {
         self.0
-    }
-}
-
-impl BitOr<MallocFlags> for MallocFlags {
-    type Output = MallocFlags;
-
-    fn bitor(self, rhs: MallocFlags) -> MallocFlags {
-        Self(self.0 | rhs.0)
-    }
-}
-
-impl MallocFlags {
-    pub fn contains(&self, flag: MallocFlags) -> bool {
-        self.0 & flag.0 != 0
     }
 }
 

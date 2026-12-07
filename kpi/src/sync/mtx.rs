@@ -210,6 +210,8 @@ impl<T> Lockable for SpinLock<T> {
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct MtxFlags(pub(crate) c_int);
 
+gen_bitflag_ops!(MtxFlags);
+
 #[doc(inline)]
 pub use wrappers::*;
 
@@ -219,8 +221,8 @@ pub mod wrappers {
 
     gen_newtype! {
         MtxFlags as i32,
-        // TODO: This shouldn't be supported
-        MTX_RECURSE,
+        // Intentionally not supported
+        //MTX_RECURSE,
         MTX_QUIET,
         MTX_NOWITNESS,
         MTX_DUPOK,
@@ -241,7 +243,10 @@ pub mod wrappers {
         };
         let variant = if M::SPINS { MTX_SPIN } else { MTX_DEF };
         let flags = match flags {
-            Some(flags) => flags.0,
+            Some(flags) => {
+                assert!(!flags.contains(MtxFlags(bindings::MTX_RECURSE)));
+                flags.0
+            },
             None => 0,
         };
         let mtx_impl = lock.get_impl_mut();
