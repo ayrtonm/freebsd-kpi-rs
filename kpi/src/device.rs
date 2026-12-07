@@ -132,24 +132,42 @@ define_interface! {
         with init glue {
             let _: &$crate::ffi::Uninit<_> = dev;
         },
-        with drop glue {
+        with drop glue |res| {
+            use $crate::ffi::Uninit;
+            use core::sync::atomic::Ordering;
             // drop glue is only called if device_attach succeeded
-            if !dev.is_init() {
-                device_println!(dev.device(), "Must call .init() on Uninit<Softc> in device_attach");
-                return bindings::ENXIO;
+            if !Uninit::is_init(dev) {
+                if res.is_ok() {
+                    device_println!(dev.device(), "Must call .init() on Uninit<Softc> in device_attach");
+                    return bindings::ENXIO;
+                }
+            } else if res.is_err() {
+                // device_attach failed, but init ran so we need to drop the softc before newbus
+                // frees it. device_attach has the same requirement as device_detach where we need
+                // to quiesce callbacks if it fails. I'm sure many drivers do not do this creating
+                // potential use-after-frees in cases of failed attach, but such is life.
+                let (sc_ptr, count_ptr) = Uninit::as_raw(dev);
+                let old = unsafe { (*count_ptr).fetch_sub(1, Ordering::AcqRel) };
+                if old != 1 {
+                    let num_refs = old - 1;
+                    panic!("device_attach failed with {} softc references", num_refs);
+                }
+                unsafe { core::ptr::drop_in_place(sc_ptr) }
             }
         };
     unsafe fn device_detach(dev: device_t) -> int,
         with desc device_detach_desc
         and typedef device_detach_t,
-        with drop glue {
-            let (sc_ptr, count_ptr) = $crate::ffi::Softc::as_raw(dev);
-            let old = unsafe { (*count_ptr).fetch_sub(1, core::sync::atomic::Ordering::AcqRel) };
-            if old != 1 {
-                let num_refs = old - 1;
-                panic!("tried to detach device with {} softc references", num_refs);
+        with drop glue |res| {
+            if res.is_ok() {
+                let (sc_ptr, count_ptr) = $crate::ffi::Softc::as_raw(dev);
+                let old = unsafe { (*count_ptr).fetch_sub(1, core::sync::atomic::Ordering::AcqRel) };
+                if old != 1 {
+                    let num_refs = old - 1;
+                    panic!("tried to detach device with {} softc references", num_refs);
+                }
+                unsafe { core::ptr::drop_in_place(sc_ptr) }
             }
-            unsafe { core::ptr::drop_in_place(sc_ptr) }
         };
     unsafe fn device_shutdown(dev: device_t) -> int,
         with desc device_shutdown_desc

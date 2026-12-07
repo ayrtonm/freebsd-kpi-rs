@@ -294,9 +294,18 @@ impl<T> Uninit<T> {
 
     // Must be pub since device_attach glue calls it
     #[doc(hidden)]
-    pub fn is_init(&self) -> bool {
-        let sc_ptr: *mut Softc<T> = self.0.get().cast();
+    pub fn is_init(sc: &Self) -> bool {
+        let sc_ptr: *mut Softc<T> = sc.0.get().cast();
         unsafe { (*sc_ptr).count.load(Ordering::Relaxed) != 0 }
+    }
+
+    // Must be pub since device_attach glue calls it
+    #[doc(hidden)]
+    pub fn as_raw(sc: &Self) -> (*mut T, *mut AtomicUsize) {
+        let sc_ptr: *mut Softc<T> = sc.0.get().cast();
+        let t_ptr = sc_ptr.cast();
+        let count_ptr = unsafe { &raw mut (*sc_ptr).count };
+        (t_ptr, count_ptr)
     }
 }
 

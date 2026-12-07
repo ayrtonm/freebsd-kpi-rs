@@ -43,7 +43,7 @@ macro_rules! define_interface {
      $(unsafe fn $fn_name:ident($($arg_name:ident: $arg:ty$(,)?)*) $(-> $ret:ty)?
      $(, with desc $desc:ident and typedef $typedef:ident)?
      $(, with init glue { $($init_glue:tt)* })?
-     $(, with drop glue { $($drop_glue:tt)* })?
+     $(, with drop glue |$res_name:ident| { $($drop_glue:tt)* })?
      $(, with prefix args { $($prefix_args:tt)* })?
      $(, is $infallible:ident )? ;)*) => {
         $(
@@ -63,7 +63,7 @@ macro_rules! define_interface {
                         $driver_ty $impl_fn_name in $trait as
                         fn $fn_name($($arg_name: $arg,)*) $(-> $ret)*;
                         with init glue { $($($init_glue)*)* }
-                        with drop glue { $($($drop_glue)*)* }
+                        $(with drop glue |$res_name| { $($drop_glue)* })*
                         with prefix args { $($($prefix_args)*)* }
                         $($infallible)*
                     }
@@ -108,7 +108,7 @@ macro_rules! define_c_function {
         $driver_ty:ident $impl:ident in $trait:ident as
         fn $fn_name:ident($($arg_name:ident: $arg:ty$(,)?)*) -> $ret:ty;
         $(with init glue { $($init_glue:tt)* })?
-        $(with drop glue { $($drop_glue:tt)* })?
+        $(with drop glue |$res_name:ident| { $($drop_glue:tt)* })?
         $(with prefix args { $($prefix_args:ident)* })?
         $(rust returns $ret_as_rust_ty:ty)?
     ) => {
@@ -130,13 +130,13 @@ macro_rules! define_c_function {
             // Call the rust implementation, coercing to the result type if specified
             let res$(: $crate::Result<$ret_as_rust_ty>)* = <$driver_ty as $trait>::$fn_name($($($prefix_args,)*)* $($arg_name,)*);
 
+            $(let $res_name = &res;)*
+
+            // Call drop glue if any
+            $($($drop_glue)*)*
             // Convert return value from rust type to a C type
             match res {
-                Ok(r) => {
-                    // Call drop glue if any
-                    $($($drop_glue)*)*
-                    r.as_c_type()
-                },
+                Ok(r) => r.as_c_type(),
                 Err(e) => e.as_c_type(),
             }
         }
@@ -145,7 +145,7 @@ macro_rules! define_c_function {
         $driver_ty:ident $impl:ident in $trait:ident as
         fn $fn_name:ident($($arg_name:ident: $arg:ty$(,)?)*) -> $ret:ty;
         $(with init glue { $($init_glue:tt)* })?
-        $(with drop glue { $($drop_glue:tt)* })?
+        $(with drop glue |$res_name:ident| { $($drop_glue:tt)* })?
         $(with prefix args { $($prefix_args:ident)* })?
         infallible
     ) => {
@@ -166,6 +166,8 @@ macro_rules! define_c_function {
 
             // Call the rust implementation, coercing to the result type if specified
             let res = <$driver_ty as $trait>::$fn_name($($($prefix_args,)*)* $($arg_name,)*);
+
+            $(let $res_name = &res;)*
 
             // Call drop glue if any
             $($($drop_glue)*)*
