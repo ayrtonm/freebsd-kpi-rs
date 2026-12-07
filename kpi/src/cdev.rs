@@ -269,8 +269,8 @@ pub mod wrappers {
         let mut args_raw = bindings::make_dev_args::default();
         args_raw.mda_size = args.size;
         args_raw.mda_flags = args.flags;
-        args_raw.mda_uid = args.uid.try_into().unwrap();
-        args_raw.mda_gid = args.gid.try_into().unwrap();
+        args_raw.mda_uid = u32::try_from(args.uid).map_err(|_| EINVAL)?;
+        args_raw.mda_gid = u32::try_from(args.gid).map_err(|_| EINVAL)?;
         args_raw.mda_mode = args.mode;
         args_raw.mda_si_drv1 = Ptr::as_raw(&args.sc).cast::<c_void>();
         args_raw.mda_devsw = args.cdevsw_ptr;
@@ -316,10 +316,11 @@ pub mod wrappers {
         if uio_ref.is_iov_to_buffer() {
             return Err(EDOOFUS);
         }
+        let len = i32::try_from(buf.len()).map_err(|_| EINVAL)?;
         let res = unsafe {
             bindings::uiomove(
                 buf.as_ptr().cast_mut().cast::<c_void>(),
-                buf.len() as i32,
+                len,
                 uio_ref.as_ptr(),
             )
         };
@@ -335,10 +336,11 @@ pub mod wrappers {
         if uio_ref.is_buffer_to_iov() {
             return Err(EDOOFUS);
         }
+        let len = i32::try_from(buf.len()).map_err(|_| EINVAL)?;
         let res = unsafe {
             bindings::uiomove(
                 buf.as_mut_ptr().cast::<c_void>(),
-                buf.len() as i32,
+                len,
                 uio_ref.as_ptr(),
             )
         };
