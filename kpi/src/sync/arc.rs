@@ -63,7 +63,7 @@ impl<T, M> InnerArc<T, M> {
 }
 
 // Formats an InnerArc<T> as if it were a `T`
-impl<T: Debug> Debug for InnerArc<T> {
+impl<T: Debug, M> Debug for InnerArc<T, M> {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         Debug::fmt(&self.t, f)
     }
@@ -91,7 +91,7 @@ unsafe impl<T, M: Malloc> Refcounted for InnerArc<T, M> {
     }
 }
 
-impl<T> Deref for InnerArc<T> {
+impl<T, M> Deref for InnerArc<T, M> {
     type Target = T;
 
     fn deref(&self) -> &Self::Target {
