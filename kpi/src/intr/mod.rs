@@ -67,9 +67,8 @@ impl<T: Refcounted> Default for ConfigHook<T> {
     }
 }
 
-// TODO: Check bounds
-unsafe impl<T: Refcounted> Sync for ConfigHook<T> {}
-unsafe impl<T: Refcounted> Send for ConfigHook<T> {}
+unsafe impl<T: Refcounted + Sync + Send> Sync for ConfigHook<T> {}
+unsafe impl<T: Refcounted + Sync + Send> Send for ConfigHook<T> {}
 
 pub type ConfigHookFn<T> = extern "C" fn(&T);
 
