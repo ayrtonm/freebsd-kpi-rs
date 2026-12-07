@@ -119,6 +119,8 @@ impl<T, M: Malloc> Arc<T, M> {
     ///
     /// `flags` must contain either `M_NOWAIT` or `M_WAITOK`.
     pub fn try_new(t: T, _mtype: M, flags: MallocFlags) -> Result<Self> {
+        // Ensure alignment is doable since malloc_aligned only KASSERTs it's <= PAGE_SIZE
+        const { assert!(align_of::<T>() as u64 <= PAGE_SIZE) };
         // Can't have these flags missing or both set
         if flags.contains(M_NOWAIT) == flags.contains(M_WAITOK) {
             return Err(EDOOFUS);

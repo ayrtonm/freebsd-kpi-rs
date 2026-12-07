@@ -116,6 +116,8 @@ impl<T, M: Malloc> Vec<T, M> {
 
     /// Constructs an empty `Vec<T>` with *exactly* the specified capacity.
     pub fn try_with_capacity(capacity: usize, _mtype: M, flags: MallocFlags) -> Result<Self> {
+        // Ensure alignment is doable since malloc_aligned only KASSERTs it's <= PAGE_SIZE
+        const { assert!(align_of::<T>() as u64 <= PAGE_SIZE) };
         // Can't have these flags missing or both set
         if flags.contains(M_NOWAIT) == flags.contains(M_WAITOK) {
             return Err(EDOOFUS);
