@@ -218,11 +218,17 @@ impl<T, M: Malloc> LinkedList<T, M> {
         unsafe { self.tail.map(|mut ptr| ptr.as_mut()) }
     }
 
-    pub fn push_back(&mut self, elt: T, flags: MallocFlags) {
-        self.len += 1;
+    pub fn push_back(&mut self, elt: T, flags: MallocFlags) -> &mut T {
+        // Without this assert this would only panic under actual OOM which could be hard to repro
+        assert!(!flags.contains(M_NOWAIT));
+        self.try_push_back(elt, flags).unwrap()
+    }
+
+    pub fn try_push_back(&mut self, elt: T, flags: MallocFlags) -> Result<&mut T> {
         let mut node = Node::new(elt);
         node.prev = self.tail;
-        let boxed_node = Box::new(node, M::malloc_kind(), flags);
+        let boxed_node = Box::try_new(node, M::malloc_kind(), flags)?;
+        self.len += 1;
         let new_node_ptr = NonNull::new(Box::into_raw(boxed_node)).unwrap();
         if self.tail.is_none() && self.head.is_none() {
             self.head = Some(new_node_ptr);
@@ -231,13 +237,20 @@ impl<T, M: Malloc> LinkedList<T, M> {
             old_tail.next = Some(new_node_ptr);
             self.tail = Some(new_node_ptr);
         };
+        Ok(&mut self.tail_as_mut().unwrap().elt)
     }
 
-    pub fn push_front(&mut self, elt: T, flags: MallocFlags) {
-        self.len += 1;
+    pub fn push_front(&mut self, elt: T, flags: MallocFlags) -> &mut T {
+        // Without this assert this would only panic under actual OOM which could be hard to repro
+        assert!(!flags.contains(M_NOWAIT));
+        self.try_push_front(elt, flags).unwrap()
+    }
+
+    pub fn try_push_front(&mut self, elt: T, flags: MallocFlags) -> Result<&mut T> {
         let mut node = Node::new(elt);
         node.next = self.head;
-        let boxed_node = Box::new(node, M::malloc_kind(), flags);
+        let boxed_node = Box::try_new(node, M::malloc_kind(), flags)?;
+        self.len += 1;
         let new_node_ptr = NonNull::new(Box::into_raw(boxed_node)).unwrap();
         if self.tail.is_none() && self.head.is_none() {
             self.head = Some(new_node_ptr);
@@ -246,16 +259,7 @@ impl<T, M: Malloc> LinkedList<T, M> {
             old_head.prev = Some(new_node_ptr);
             self.head = Some(new_node_ptr);
         };
-    }
-
-    pub fn push_back_mut(&mut self, elt: T, flags: MallocFlags) -> &mut T {
-        self.push_back(elt, flags);
-        &mut self.tail_as_mut().unwrap().elt
-    }
-
-    pub fn push_front_mut(&mut self, elt: T, flags: MallocFlags) -> &mut T {
-        self.push_front(elt, flags);
-        &mut self.head_as_mut().unwrap().elt
+        Ok(&mut self.head_as_mut().unwrap().elt)
     }
 
     pub fn pop_back(&mut self) -> Option<T> {
@@ -571,7 +575,7 @@ mod tests {
         for i in 0..5 {
             list.push_back(i, M_WAITOK);
         }
-        *list.push_front_mut(9, M_WAITOK) += 1;
+        *list.push_front(9, M_WAITOK) += 1;
         assert_eq!(list.pop_front(), Some(10));
         let mut cur = list.cursor_front_mut();
         while let Some(x) = cur.current() {
