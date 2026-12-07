@@ -126,7 +126,7 @@ impl<T, M: Malloc> Vec<T, M> {
             return Ok(Self::new());
         }
 
-        let layout = Layout::array::<T>(capacity).unwrap();
+        let layout = Layout::array::<T>(capacity).map_err(|_| EINVAL)?;
 
         let void_ptr = malloc_aligned(layout.size(), layout.align(), M::malloc_type(), flags);
         match NonNull::new(void_ptr) {
@@ -144,7 +144,9 @@ impl<T, M: Malloc> Vec<T, M> {
     }
 
     pub fn try_reserve(&mut self, additional: usize, flags: MallocFlags) -> Result<()> {
-        let new_capacity = self.len() + additional;
+        let Some(new_capacity) = self.len().checked_add(additional) else {
+            return Err(EINVAL);
+        };
         if self.capacity >= new_capacity {
             return Ok(());
         }
