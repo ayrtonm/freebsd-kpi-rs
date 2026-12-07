@@ -49,7 +49,7 @@ impl Debug for Device {
 }
 
 impl Device {
-    pub fn new_unchecked(dev: &device_t) -> &Device {
+    pub unsafe fn new_unchecked(dev: &device_t) -> &Device {
         let ptr: device_t = *dev;
         unsafe { ptr.cast::<Self>().as_ref().unwrap() }
     }
