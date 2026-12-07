@@ -50,7 +50,7 @@ macro_rules! gen_bitflag_ops {
     ($new_ty:ident) => {
         impl core::ops::BitOr<$new_ty> for $new_ty {
             type Output = $new_ty;
-        
+
             fn bitor(self, rhs: $new_ty) -> $new_ty {
                 Self(self.0 | rhs.0)
             }
@@ -61,7 +61,7 @@ macro_rules! gen_bitflag_ops {
                 self.0 & flag.0 != 0
             }
         }
-    }
+    };
 }
 
 /// Accesses the base class in a [`SubClass`][crate::ffi::SubClass] using C-like syntax.

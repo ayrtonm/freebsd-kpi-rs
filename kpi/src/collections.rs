@@ -161,7 +161,11 @@ impl<T, U: Refcounted, const N: usize> SgList<T, U, N> {
             return Err(EFBIG);
         }
         let mut tail = sglist::default();
-        tail.sg_segs = self.segs.as_ptr().cast::<sglist_seg>().wrapping_add(start as usize);
+        tail.sg_segs = self
+            .segs
+            .as_ptr()
+            .cast::<sglist_seg>()
+            .wrapping_add(start as usize);
         tail.sg_maxseg = (N - start as usize) as SgListSegSize;
         let res = unsafe { bindings::sglist_append(&raw mut tail, ptr, len) };
         if res != 0 {

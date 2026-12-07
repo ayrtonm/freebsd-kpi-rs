@@ -26,7 +26,7 @@
  * SUCH DAMAGE.
  */
 
-use crate::ffi::{SubClass, Ptr, Refcounted};
+use crate::ffi::{Ptr, Refcounted, SubClass};
 use crate::kobj::{AsCType, AsRustType};
 use core::ffi::c_void;
 use core::pin::Pin;

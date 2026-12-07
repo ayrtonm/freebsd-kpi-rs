@@ -337,13 +337,8 @@ pub mod wrappers {
             return Err(EDOOFUS);
         }
         let len = i32::try_from(buf.len()).map_err(|_| EINVAL)?;
-        let res = unsafe {
-            bindings::uiomove(
-                buf.as_mut_ptr().cast::<c_void>(),
-                len,
-                uio_ref.as_ptr(),
-            )
-        };
+        let res =
+            unsafe { bindings::uiomove(buf.as_mut_ptr().cast::<c_void>(), len, uio_ref.as_ptr()) };
         if res != 0 {
             Err(ErrCode::from(res))
         } else {

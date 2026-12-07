@@ -31,8 +31,8 @@
 use core::ops::Index;
 use core::pin::Pin;
 use core::ptr::NonNull;
-use core::sync::atomic::AtomicUsize;
 use core::slice::SliceIndex;
+use core::sync::atomic::AtomicUsize;
 
 mod cstring;
 mod softc;

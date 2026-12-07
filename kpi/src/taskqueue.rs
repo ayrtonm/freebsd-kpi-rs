@@ -27,7 +27,7 @@
  */
 
 use crate::ErrCode;
-use crate::bindings::{task, taskqueue, task_fn_t};
+use crate::bindings::{task, task_fn_t, taskqueue};
 use crate::ffi::{ArrayCString, Ptr, PtrSlot, Refcounted};
 use crate::intr::Priority;
 use crate::malloc::MallocFlags;
@@ -104,7 +104,10 @@ impl<T: Refcounted> Task<T> {
     }
 
     pub fn init(&self, func: TaskFn<T>, arg: Ptr<T>) -> Result<()> {
-        if self.busy.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).is_err()
+        if self
+            .busy
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
         {
             return Err(EBUSY);
         }
@@ -237,7 +240,10 @@ pub mod wrappers {
             ta.enqueue_counter.fetch_sub(1, Ordering::SeqCst);
             return Err(EINVAL);
         }
-        if let Err(old_queue) = ta.queue.compare_exchange(null_mut(), queuep, Ordering::SeqCst, Ordering::SeqCst) {
+        if let Err(old_queue) =
+            ta.queue
+                .compare_exchange(null_mut(), queuep, Ordering::SeqCst, Ordering::SeqCst)
+        {
             if old_queue != queuep {
                 ta.enqueue_counter.fetch_sub(1, Ordering::SeqCst);
                 return Err(EBUSY);
@@ -254,12 +260,16 @@ pub mod wrappers {
     }
 
     pub fn taskqueue_drain<T: Refcounted>(queue: &Taskqueue, ta: Pin<&Task<T>>) -> Result<()> {
-        while ta.busy.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
+        while ta
+            .busy
+            .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
             core::hint::spin_loop();
         }
         let Some(ptr) = ta.slot.take() else {
             ta.busy.store(false, Ordering::Release);
-            return Ok(())
+            return Ok(());
         };
         fence(Ordering::SeqCst);
         while ta.enqueue_counter.load(Ordering::SeqCst) != 0 {

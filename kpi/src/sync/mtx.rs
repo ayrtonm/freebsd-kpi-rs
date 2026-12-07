@@ -246,7 +246,7 @@ pub mod wrappers {
             Some(flags) => {
                 assert!(!flags.contains(MtxFlags(bindings::MTX_RECURSE)));
                 flags.0
-            },
+            }
             None => 0,
         };
         let mtx_impl = lock.get_impl_mut();
