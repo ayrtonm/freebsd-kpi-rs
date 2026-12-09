@@ -35,37 +35,25 @@ pub trait Driver: KobjClass {
 
 /// Defines a driver
 ///
-/// `$driver_sym` should be a snake_case name for the driver. This macro creates a
-/// `struct kobj_class` for it without mangling its name so it must be unique among all ELF symbols
-/// linked into the kernel.
-///
-/// `$driver_name` should be a `&'static CStr` literal for the driver (i.e. `c"some_name"`). This
-/// macro sets the `struct kobj_class`'s `name` field to it.
-///
-/// `$driver_ty` should be a PascalCase name for the driver's type. There are no restrictions on
-/// this other than it can't match other types imported in the namespace where `driver!` is invoked.
-/// That leads to a build error.
-///
-/// `$method_table` shuld be a snake_case name for the driver's method table. This macro creates a
-/// kobj_method_t array for it without mangling its name so it must be unique among all ELF symbols
-/// linked into the kernel.
-///
-/// If the driver is a subclass of another driver the method table name must be followed by `inherit
-/// from $BASE_DRIVER1 $BASE_DRIVER2 ...,`. For example a driver that is just a subclass of the
-/// simplebus driver would use
+/// For example
 /// ```
-/// driver!(my_driver, c"my_driver", MyDriver, my_driver_methods,
-///         interit from simplebus_driver);
+/// define_driver! {
+///     static my_driver: MyDriver = {
+///         name: c"my_driver",
+///     }
+///     static my_driver_methods = {
+///         device_probe: my_driver_probe defined in C,
+///         device_attach: my_driver_attach,
+///         device_detach: my_driver_detach,
+///     }
+/// }
 /// ```
-/// If there is no subclass driver, this clause is omitted.
-///
-/// This is followed by interface functions for the method table surrounded by
-/// `INTERFACES { $METHODS }`. Each method must have the interface function name followed by the
-/// implementation's unmangled ELF symbol and a trailing comma. Like other unmangled symbols, the
-/// implementation name must be unique.
-///
-/// This is followed by other exported C functions and the name of the `$driver_ty` method
-/// implementing them
+/// Defines a basic driver with probe, attach and detach in its method table. You must then have
+/// `impl DeviceIf for MyDriver { ... }` and fill out the implementations. As the table states,
+/// my_driver_probe is expected to be defined in C. This means the method table will expect that
+/// symbol name to be linked in and the `device_probe` in `DeviceIf` will be ignored. This macro's
+/// expansion includes unmanged extern "C" functions for the other functions so `my_driver_attach
+/// and my_driver_detach must be unique ELF symbols just like in C.
 #[macro_export]
 macro_rules! define_driver {
     (
