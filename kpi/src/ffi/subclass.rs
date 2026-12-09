@@ -26,7 +26,7 @@
  * SUCH DAMAGE.
  */
 
-use crate::ffi::PinProject;
+use crate::ffi::PinnedFields;
 use core::cell::UnsafeCell;
 use core::fmt;
 use core::fmt::{Debug, Formatter};
@@ -120,13 +120,13 @@ impl<B, F> SubClass<B, F> {
     }
 }
 
-impl<B, F: PinProject> PinProject for SubClass<B, F> {
+impl<B, F: PinnedFields> PinnedFields for SubClass<B, F> {
     type ProjHelper<'a>
         = F::ProjHelper<'a>
     where
         Self: 'a;
-    fn project<'a>(self: Pin<&'a Self>) -> F::ProjHelper<'a> {
-        self.as_pin().project()
+    fn pin_field<'a>(self: Pin<&'a Self>) -> F::ProjHelper<'a> {
+        self.as_pin().pin_field()
     }
 }
 

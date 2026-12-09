@@ -26,7 +26,7 @@
  * SUCH DAMAGE.
  */
 
-use crate::ffi::{PinProject, Ptr, Refcounted};
+use crate::ffi::{PinnedFields, Ptr, Refcounted};
 use crate::malloc::{Malloc, MallocFlags};
 use crate::prelude::*;
 use core::ffi::c_void;
@@ -54,11 +54,11 @@ impl<T, M> InnerArc<T, M> {
     /// Get a helper struct that provides access to `T`'s fields as pinned references.
     ///
     /// This is only available if the `T` struct was defined with the `define_pinned_struct!` macro.
-    pub fn project(&self) -> T::ProjHelper<'_>
+    pub fn pin_field(&self) -> T::ProjHelper<'_>
     where
-        T: PinProject,
+        T: PinnedFields,
     {
-        self.as_pin().project()
+        self.as_pin().pin_field()
     }
 }
 
@@ -151,11 +151,11 @@ impl<T, M: Malloc> Arc<T, M> {
     /// Get a helper struct that provides access to `T`'s fields as pinned references.
     ///
     /// This is only available if the `T` struct was defined with the `define_pinned_struct!` macro.
-    pub fn project(&self) -> T::ProjHelper<'_>
+    pub fn pin_field(&self) -> T::ProjHelper<'_>
     where
-        T: PinProject,
+        T: PinnedFields,
     {
-        self.as_pin().project()
+        self.as_pin().pin_field()
     }
 
     #[cfg(test)]

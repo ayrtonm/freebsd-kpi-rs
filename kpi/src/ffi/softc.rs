@@ -30,7 +30,7 @@ use crate::bindings::{_device, cdev, device_t, malloc_type};
 use crate::boxed::Box;
 use crate::cdev::CDev;
 use crate::device::Device;
-use crate::ffi::{PinProject, Refcounted};
+use crate::ffi::{PinnedFields, Refcounted};
 use crate::malloc::{Malloc, MallocFlags, MallocType};
 use crate::prelude::*;
 use core::cell::UnsafeCell;
@@ -61,7 +61,7 @@ use core::{fmt, ptr};
 ///
 /// Other useful methods include `sc.device()` and `sc.cdev()` for `Device` and `CDev` references,
 /// respectively. If a method takes a `Pin<&Foo>` (e.g. `mtx_init` needs a `Pin<&Mutex<U>>`) you can
-/// use `sc.project().my_mtx_field` to get one of its fields as a pinned reference. If you need a
+/// use `sc.pin_field().my_mtx_field` to get one of its fields as a pinned reference. If you need a
 /// pinned reference to the entire softc use `sc.as_pin()`.
 #[repr(C)]
 pub struct Softc<T> {
@@ -158,11 +158,11 @@ impl<T> Softc<T> {
     ///
     /// This is only available if the softc `T` struct was defined with the `define_pinned_struct!`
     /// macro.
-    pub fn project(&self) -> T::ProjHelper<'_>
+    pub fn pin_field(&self) -> T::ProjHelper<'_>
     where
-        T: PinProject,
+        T: PinnedFields,
     {
-        self.as_pin().project()
+        self.as_pin().pin_field()
     }
 
     // Must be pub since device_detach glue calls it
@@ -330,7 +330,7 @@ impl<T> Uninit<T> {
 /// methods and fields in `T`.
 ///
 /// If you have a softc `Ptr` and a function requires a pinned reference you can call
-/// `my_sc_ptr.pin()` to get a `Pin<&T>` or `my_sc_ptr.project().some_field` to get a
+/// `my_sc_ptr.pin()` to get a `Pin<&T>` or `my_sc_ptr.pin_field().some_field` to get a
 /// `Pin<&SomeField>`. Non-softc `Ptr`s may not have these methods available.
 #[repr(C)]
 #[derive(Debug)]
@@ -341,11 +341,11 @@ impl<T> Ptr<Softc<T>> {
         unsafe { Pin::new_unchecked(&self.0.as_ref().inner) }
     }
 
-    pub fn project(&self) -> T::ProjHelper<'_>
+    pub fn pin_field(&self) -> T::ProjHelper<'_>
     where
-        T: PinProject,
+        T: PinnedFields,
     {
-        self.as_pin().project()
+        self.as_pin().pin_field()
     }
 }
 

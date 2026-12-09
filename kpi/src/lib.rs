@@ -205,10 +205,13 @@ pub mod prelude {
     pub use crate::{
         curthread, isb, pcpu_get, pcpu_ptr, read_specialreg, rmb, wmb, write_specialreg,
     };
+
     #[cfg(not(feature = "std"))]
     pub use crate::{device_print, device_println, print, println};
     #[cfg(feature = "std")]
     pub use std::{print, println};
+
+    pub use crate::ffi::{PinnedFields, PinIndex};
 
     #[doc(inline)]
     pub use crate::err_codes::*;

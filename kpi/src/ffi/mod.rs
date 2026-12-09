@@ -42,11 +42,14 @@ pub use cstring::{ArrayCString, CString, ToArrayCString};
 pub use softc::{Ptr, PtrSlot, Softc, Uninit};
 pub use subclass::{SubClass, SubClassOf};
 
-pub trait PinProject {
+// This is should usually be implemented by definining a struct in define_pinned_struct! { ... }.
+// The pin_field method returns a ProjHelper struct whose fields are the pinned references to the
+// fields in the original struct.
+pub trait PinnedFields {
     type ProjHelper<'a>
     where
         Self: 'a;
-    fn project<'a>(self: Pin<&'a Self>) -> Self::ProjHelper<'a>;
+    fn pin_field<'a>(self: Pin<&'a Self>) -> Self::ProjHelper<'a>;
 }
 
 pub trait NoDropImpl {}

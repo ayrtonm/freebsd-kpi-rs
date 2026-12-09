@@ -357,7 +357,7 @@ mod tests {
             let _loud = LoudDrop;
             let sc = uninit_sc.init(HookSoftc { hook, _loud });
             config_intrhook_establish(
-                sc.project().hook,
+                sc.pin_field().hook,
                 hook_driver_deferred_attach,
                 sc.acquire_ptr(),
             )

@@ -315,8 +315,8 @@ fn create_cdev(dev_name: &CStr) -> Result<Ptr<Softc<CmdRunnerSoftc>>> {
     // Creates a Ptr<Softc<CmdRunnerSoftc>> with refcount of 1. If we need more copies we can call
     // `sc_ptr.acquire_ptr()` to increment the refcount and get a new Ptr.
     let sc_ptr = Softc::alloc(sc, M_DEVBUF, M_WAITOK);
-    sx_init(sc_ptr.project().echo_state, c"echost");
-    sx_init(sc_ptr.project().cdev_children, c"cdevch");
+    sx_init(sc_ptr.pin_field().echo_state, c"echost");
+    sx_init(sc_ptr.pin_field().cdev_children, c"cdevch");
 
     // This function returns a MakeDevArgs struct with a private Ptr field for the softc. The
     // refcount is still 1, but the Ptr is now owned by this temporary MakeDevArgs. When we call

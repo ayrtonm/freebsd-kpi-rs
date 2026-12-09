@@ -135,9 +135,9 @@ macro_rules! define_pinned_struct {
             pub struct FieldProjHelper<'_a> {
                 $(pub $field_name: Pin<&'_a $field_ty>,)*
             }
-            impl $crate::ffi::PinProject for $name {
+            impl $crate::ffi::PinnedFields for $name {
                 type ProjHelper<'_a> = FieldProjHelper<'_a>;
-                fn project<'_a>(self: Pin<&'_a Self>) -> FieldProjHelper<'_a> {
+                fn pin_field<'_a>(self: Pin<&'_a Self>) -> FieldProjHelper<'_a> {
                     let Self { $($field_name,)* } = Pin::get_ref(self);
                     unsafe {
                         FieldProjHelper {
