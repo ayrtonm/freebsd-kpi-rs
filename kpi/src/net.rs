@@ -26,16 +26,18 @@
  * SUCH DAMAGE.
  */
 
+use crate::bindings::{socket, ucred, protosw, vnet};
 use crate::kobj::AsRustType;
-use crate::malloc::Malloc;
+use crate::proc::Ucred;
 use crate::prelude::*;
 use crate::proc::Thread;
-use crate::sync::arc::Arc;
-use crate::{ErrCode, define_interface};
+use crate::ffi::{Ptr, Refcounted};
+use crate::{define_interface};
+use core::cell::UnsafeCell;
 use core::ffi::c_void;
+use core::mem::MaybeUninit;
 use core::marker::PhantomData;
-use core::ptr::NonNull;
-use core::sync::atomic::{AtomicU16, Ordering};
+use core::sync::atomic::{AtomicU16, AtomicPtr, Ordering};
 
 pub type SockAddr = bindings::sockaddr;
 
@@ -76,151 +78,111 @@ macro_rules! define_sockaddr {
 #[allow(unused_variables)]
 pub trait ProtoSw {
     // Protocol control block storing state of an active connection
-    type Pcb: 'static + Sync;
+    type Pcb: 'static + Sync + Send;
 
-    fn pr_attach(so: Socket<Self::Pcb>, proto: i32, td: &Thread) -> Result<()> {
+    fn pr_attach(so: &Socket<Self::Pcb>, proto: i32, td: &Thread) -> Result<()> {
         unimplemented!()
     }
-    fn pr_bind(so: Socket<Self::Pcb>, addr: Option<&SockAddr>, td: &Thread) -> Result<()> {
+    fn pr_bind(so: &Socket<Self::Pcb>, addr: Option<&SockAddr>, td: &Thread) -> Result<()> {
         unimplemented!()
     }
-    fn pr_listen(so: Socket<Self::Pcb>, backlog: i32, td: &Thread) -> Result<()> {
+    fn pr_listen(so: &Socket<Self::Pcb>, backlog: i32, td: &Thread) -> Result<()> {
         unimplemented!()
     }
-    fn pr_accept(so: Socket<Self::Pcb>, addr: Option<&SockAddr>) -> Result<()> {
+    fn pr_accept(so: &Socket<Self::Pcb>, addr: Option<&SockAddr>) -> Result<()> {
         unimplemented!()
     }
-    fn pr_connect(so: Socket<Self::Pcb>, addr: Option<&SockAddr>, td: &Thread) -> Result<()> {
+    fn pr_connect(so: &Socket<Self::Pcb>, addr: Option<&SockAddr>, td: &Thread) -> Result<()> {
         unimplemented!()
     }
 }
 
-#[derive(Copy, Clone)]
-pub struct Socket<'a, P> {
-    ptr: NonNull<bindings::socket>,
-    _marker: PhantomData<&'a P>,
-}
+#[repr(C)]
+pub struct Socket<P>(UnsafeCell<MaybeUninit<socket>>, PhantomData<P>);
 
-pub struct SockLockGuard<'a> {
-    ptr: NonNull<bindings::socket>,
-    so_lock: *mut bindings::mtx,
-    pub so_options: &'a mut i32,
-    pub so_state: &'a mut i16,
-    pub so_label: &'a mut *mut bindings::label,
-    pub so_dtor: &'a mut Option<unsafe extern "C" fn(*mut bindings::socket)>,
-    pub so_splice: &'a mut *mut bindings::so_splice,
-    pub so_splice_back: &'a mut *mut bindings::so_splice,
-}
-
-impl<'a> Drop for SockLockGuard<'a> {
-    fn drop(&mut self) {
-        unsafe { bindings::fn_mtx_unlock(self.so_lock) };
+impl<P> Socket<P> {
+    fn as_ptr(&self) -> *mut socket {
+        self.0.get().cast::<socket>()
     }
 }
 
 // sys/socketvar.h contains a comment with what locks each struct socket field. That key is used to
 // define the following methods
-impl<'a, P> Socket<'a, P> {
-    pub fn so_pcb_set<M: Malloc>(&self, pcb: Arc<P, M>) -> Result<()> {
-        let so_ptr = self.ptr.as_ptr();
-        let pcb_ptr = unsafe { (*so_ptr).so_pcb };
-        if !pcb_ptr.is_null() {
-            return Err(EISCONN);
+impl<P: Refcounted> Socket<P> {
+    pub fn set_pcb(&self, new_pcb: Ptr<P>) {
+        let so_ptr = self.as_ptr();
+        let pcb_ptr_addr = unsafe { &raw mut (*so_ptr).so_pcb };
+        // Give the refcount to C
+        let new_ptr = Ptr::into_raw(new_pcb).cast::<c_void>();
+        let old_ptr = unsafe { AtomicPtr::from_ptr(pcb_ptr_addr).swap(new_ptr, Ordering::Relaxed) };
+        if !old_ptr.is_null() {
+            // Create a Ptr from the old value to drop its refcount
+            unsafe { Ptr::from_raw(old_ptr.cast::<P>()) };
         }
-        unsafe { (*so_ptr).so_pcb = Arc::into_raw(pcb).cast::<c_void>() };
-        Ok(())
     }
 
-    pub fn so_pcb(&self) -> Option<&P> {
-        let so_ptr = self.ptr.as_ptr();
-        let pcb_ptr = unsafe { (*so_ptr).so_pcb };
-        NonNull::new(pcb_ptr).map(|pcb| unsafe { pcb.cast::<P>().as_ref() })
+    pub fn pcb(&self) -> Option<&P> {
+        let so_ptr = self.as_ptr();
+        let pcb_ptr_addr = unsafe { &raw mut (*so_ptr).so_pcb };
+        let pcb_ptr = unsafe { AtomicPtr::from_ptr(pcb_ptr_addr).load(Ordering::Relaxed) };
+        unsafe { pcb_ptr.cast::<P>().as_ref() }
     }
 
-    pub fn so_type(&self) -> i32 {
-        let so_ptr = self.ptr.as_ptr();
-        // SAFETY: constant after allocation, no locking required.
-        i32::from(unsafe { (*so_ptr).so_type })
+    pub fn cred(&self) -> &Ucred {
+        let ptr = self.so_cred();
+        unsafe { ptr.cast::<Ucred>().as_ref().unwrap() }
     }
 
-    // TODO: Can I return a shared reference?
-    pub fn so_cred(&self) -> *mut bindings::ucred {
-        let so_ptr = self.ptr.as_ptr();
-        // SAFETY: constant after allocation, no locking required.
-        unsafe { (*so_ptr).so_cred }
-    }
-
-    // TODO: Can I return a shared reference?
-    pub fn so_vnet(&self) -> *mut bindings::vnet {
-        let so_ptr = self.ptr.as_ptr();
-        // SAFETY: constant after allocation, no locking required.
-        unsafe { (*so_ptr).so_vnet }
-    }
-
-    // TODO: Can I return a shared reference?
-    pub fn so_proto(&self) -> *mut bindings::protosw {
-        let so_ptr = self.ptr.as_ptr();
-        // SAFETY: constant after allocation, no locking required.
-        unsafe { (*so_ptr).so_proto }
-    }
-
-    pub fn so_error(&self) -> u16 {
-        let so_ptr = self.ptr.as_ptr();
+    pub fn error(&self) -> u16 {
+        let so_ptr = self.as_ptr();
         let so_error_ptr = unsafe { &raw mut (*so_ptr).so_error };
         // SAFETY: field is aligned to u16 and only used in other atomic u16 accesses
         unsafe { AtomicU16::from_ptr(so_error_ptr).load(Ordering::Relaxed) }
     }
 
-    pub fn so_rerror(&self) -> u16 {
-        let so_ptr = self.ptr.as_ptr();
+    pub fn rerror(&self) -> u16 {
+        let so_ptr = self.as_ptr();
         let so_rerror_ptr = unsafe { &raw mut (*so_ptr).so_rerror };
         // SAFETY: field is aligned to u16 and only used in other atomic u16 accesses
         unsafe { AtomicU16::from_ptr(so_rerror_ptr).load(Ordering::Relaxed) }
     }
 
-    fn sock_lock(&self) -> SockLockGuard<'_> {
-        let so_ptr = self.ptr.as_ptr();
-        let so_lock = unsafe { &raw mut (*so_ptr).so_lock };
+    // These are all constant after allocation, so no locking required.
+    define_getter!(so_type, i16);
+    define_getter!(so_cred, *mut ucred);
+    define_getter!(so_vnet, *mut vnet);
+    define_getter!(so_proto, *mut protosw);
+}
 
-        unsafe { bindings::fn_mtx_lock(so_lock) };
-
-        let so_options_ptr = unsafe { &raw mut (*so_ptr).so_options };
-        let so_options = unsafe { so_options_ptr.as_mut().unwrap() };
-
-        let so_state_ptr = unsafe { &raw mut (*so_ptr).so_state };
-        let so_state = unsafe { so_state_ptr.as_mut().unwrap() };
-
-        let so_label_ptr = unsafe { &raw mut (*so_ptr).so_label };
-        let so_label = unsafe { so_label_ptr.as_mut().unwrap() };
-
-        let so_dtor_ptr = unsafe { &raw mut (*so_ptr).so_dtor };
-        let so_dtor = unsafe { so_dtor_ptr.as_mut().unwrap() };
-
-        let so_splice_ptr = unsafe { &raw mut (*so_ptr).so_splice };
-        let so_splice = unsafe { so_splice_ptr.as_mut().unwrap() };
-
-        let so_splice_back_ptr = unsafe { &raw mut (*so_ptr).so_splice_back };
-        let so_splice_back = unsafe { so_splice_back_ptr.as_mut().unwrap() };
-
-        SockLockGuard {
-            ptr: self.ptr,
-            so_lock,
-            so_options,
-            so_state,
-            so_label,
-            so_dtor,
-            so_splice,
-            so_splice_back,
-        }
+impl<'a, P> AsRustType<'a, &'a Socket<P>> for *mut bindings::socket {
+    unsafe fn as_rust_type(&'a self) -> &'a Socket<P> {
+        let ptr = *self;
+        unsafe { ptr.cast::<Socket<P>>().as_ref().unwrap() }
     }
 }
 
-impl<'a, P> AsRustType<'a, Socket<'a, P>> for *mut bindings::socket {
-    unsafe fn as_rust_type(&'a self) -> Socket<'a, P> {
-        Socket {
-            ptr: NonNull::new(*self).unwrap(),
-            _marker: PhantomData,
-        }
+pub struct SockLockGuard<'a, P> {
+    so: &'a Socket<P>,
+}
+
+impl<'a, P> SockLockGuard<'a, P> {
+    pub fn options(&mut self) -> &mut i32 {
+        let so_ptr = self.so.as_ptr();
+        let so_options_ptr = unsafe { &raw mut (*so_ptr).so_options };
+        unsafe { so_options_ptr.as_mut().unwrap() }
+    }
+
+    pub fn state(&mut self) -> &mut i16 {
+        let so_ptr = self.so.as_ptr();
+        let so_state_ptr = unsafe { &raw mut (*so_ptr).so_state };
+        unsafe { so_state_ptr.as_mut().unwrap() }
+    }
+}
+impl<'a, P> Drop for SockLockGuard<'a, P> {
+    fn drop(&mut self) {
+        let so_ptr = self.so.as_ptr();
+        let so_lock = unsafe { &raw mut (*so_ptr).so_lock };
+        unsafe { bindings::fn_mtx_unlock(so_lock) };
     }
 }
 
@@ -229,24 +191,15 @@ impl<'a, P> AsRustType<'a, Socket<'a, P>> for *mut bindings::socket {
 pub mod wrappers {
     use super::*;
 
-    pub fn SOCK_LOCK<'a, P>(so: &'a Socket<'_, P>) -> SockLockGuard<'a> {
-        so.sock_lock()
+    pub fn SOCK_LOCK<'a, P>(so: &'a Socket<P>) -> SockLockGuard<'a, P> {
+        let so_ptr = so.as_ptr();
+        let so_lock = unsafe { &raw mut (*so_ptr).so_lock };
+        unsafe { bindings::fn_mtx_lock(so_lock) };
+        SockLockGuard { so }
     }
 
-    pub fn SOCK_UNLOCK<'a>(sock_lock: SockLockGuard<'a>) {
+    pub fn SOCK_UNLOCK<'a, P>(sock_lock: SockLockGuard<'a, P>) {
         drop(sock_lock)
-    }
-
-    pub fn solisten_proto_check<'a>(sock_lock: &SockLockGuard<'a>) -> Result<()> {
-        let res = unsafe { bindings::solisten_proto_check(sock_lock.ptr.as_ptr()) };
-        if res != 0 {
-            return Err(ErrCode::from(res));
-        }
-        Ok(())
-    }
-
-    pub fn solisten_proto<'a>(sock_lock: &SockLockGuard<'a>, backlog: i32) {
-        unsafe { bindings::solisten_proto(sock_lock.ptr.as_ptr(), backlog) }
     }
 }
 
