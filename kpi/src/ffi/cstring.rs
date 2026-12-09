@@ -241,7 +241,7 @@ mod tests {
 
     #[test]
     fn push_c_string() {
-        let mut x = ArrayCString::new(c"hello");
+        let mut x = ArrayCString::from_c_str(c"hello");
         x.push(b' ');
         x.push(b'w');
         x.push(b'o');
@@ -253,7 +253,7 @@ mod tests {
 
     #[test]
     fn pop_cstring() {
-        let mut x = ArrayCString::new(c"hello world");
+        let mut x = ArrayCString::from_c_str(c"hello world");
         x.pop(c" world".to_bytes().len());
         assert_eq!(x.as_c_str(), c"hello");
     }
@@ -267,7 +267,7 @@ mod tests {
 
     #[test]
     fn push_c_string_words() {
-        let mut x: ArrayCString = ArrayCString::new(c"the");
+        let mut x: ArrayCString = ArrayCString::from_c_str(c"the");
 
         let len = x.push_c_str(c" quick");
         assert_eq!(len, 6);

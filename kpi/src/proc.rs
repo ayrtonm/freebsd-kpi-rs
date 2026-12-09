@@ -30,6 +30,7 @@ use crate::bindings::{MAXCOMLEN, proc, ucred, pgrp, session, pid_t};
 use crate::ffi::{Ptr, Refcounted};
 use crate::prelude::*;
 use core::ffi::{CStr, c_char};
+use core::slice::from_raw_parts;
 use core::ptr::NonNull;
 
 define_wrapper_type!(CurThread, thread);
@@ -180,10 +181,15 @@ pub struct SessionLockGuard<'a> {
 }
 
 impl SessionLockGuard<'_> {
-    pub fn login_bytes(&self) -> &[u8; 40] {
+    pub fn login_bytes(&self) -> &[u8] {
         let sess_ptr = self.sess.as_ptr();
+        // This is a *mut [c_char; N] which differs on x86 vs aarch64. Let's cast to &[u8] to make
+        // life easier for the caller.
         let login_ptr = unsafe { &raw mut (*sess_ptr).s_login };
-        unsafe { login_ptr.as_ref().unwrap() }
+        // cast from *mut [c_char; N] to u8
+        let ptr = login_ptr.cast::<u8>();
+        let len = unsafe { login_ptr.as_ref().unwrap().len() };
+        unsafe { from_raw_parts(ptr, len) }
     }
 
     pub fn login(&self) -> Result<&CStr> {
@@ -200,6 +206,7 @@ impl Drop for SessionLockGuard<'_> {
 }
 
 #[doc(hidden)]
+#[allow(non_snake_case)]
 pub mod wrappers {
     use super::*;
 

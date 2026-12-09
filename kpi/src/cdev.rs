@@ -34,7 +34,7 @@ use crate::prelude::*;
 use crate::proc::{CurThread, Thread};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr::NonNull;
-use core::slice::from_raw_parts_mut;
+use core::slice::{from_raw_parts_mut, from_raw_parts};
 use core::sync::atomic::Ordering;
 
 define_wrapper_type!(CDev, cdev);
@@ -49,9 +49,14 @@ impl CDev {
 
     pub fn name_bytes(&self) -> &[u8] {
         let cdev_ptr = self.as_ptr();
+        // This is a *mut [c_char; N] which differs on x86 vs aarch64. Let's cast to &[u8] to make
+        // life easier for the caller.
         let name_ptr = unsafe { &raw mut (*cdev_ptr).si_name };
+        // cast from *mut [c_char; N] to u8
+        let ptr = name_ptr.cast::<u8>();
+        let len = unsafe { name_ptr.as_ref().unwrap().len() };
         // FIXME: Check that the si_name can't change and needs no locks to access
-        unsafe { name_ptr.as_ref().unwrap() }
+        unsafe { from_raw_parts(ptr, len) }
     }
 }
 
