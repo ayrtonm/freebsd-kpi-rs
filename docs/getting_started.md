@@ -120,6 +120,6 @@ either `M_WAITOK` or `M_NOWAIT` and can be bitwise or'ed with the usual `M_*` va
 
 ## Demos and real drivers
 
-For examples of rust kernel code start with [`demos/hello_world`](../docs/hello_world) and [`demos/echodev`](../demos/echodev).
+For examples of rust kernel code start with [`demos/hello_world`](../demos/hello_world) and [`demos/cmd_runner`](../demos/cmd_runner).
 For a more advanced example of a module see my [virtio_snd src branch](https://github.com/ayrtonm/freebsd-src/tree/virtio_snd)
 and for more examples of built-in drivers see my [apple src branch](https://github.com/ayrtonm/freebsd-src/tree/apple).

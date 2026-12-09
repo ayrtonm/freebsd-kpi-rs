@@ -78,15 +78,33 @@ with `LOCAL_MODULES_DIR` and `LOCAL_MODULES`.
 
 ```
 make -j8 buildkernel KERNCONF=GENERIC TARGET=amd64 TARGET_ARCH=amd64 \
-    LOCAL_MODULES="hello_world echodev" \
+    LOCAL_MODULES="hello_world cmd_runner" \
     LOCAL_MODULES_DIR="/path/to/src/sys/rust/demos"
 ```
 
 `MODULES_OVERRIDE=""` can also be passed in to avoid rebuilding all other modules and speed up the
-build. For builds on non-FreeBSD hosts use the same environment variables/arguments, but run
-`src/tools/build/make.py` instead as described in its [wiki page](https://wiki.freebsd.org/BuildingOnNonFreeBSD).
+build. To build just `virtio_snd.ko` from [my branch](https://github.com/ayrtonm/freebsd-src/tree/virtio_snd)
+use `MODULES_OVERRIDE="virtio/sound"`. For builds on non-FreeBSD hosts use the same environment
+variables/arguments, but run `src/tools/build/make.py` instead as described in its [wiki page](https://wiki.freebsd.org/BuildingOnNonFreeBSD).
 See this repo's CI workflow files for concrete examples of building on x86 Linux and cross-building
 for aarch64.
+
+Modules are loaded and unloaded normally with
+```
+kldload ./path/to/cmd_runner.ko
+kldunload ./path/to/cmd_runner.ko
+```
+
+If testing in QEMU, but building on the host here's one option to easily transfer the modules to the
+FreeBSD guest.
+
+```
+# On the host
+python3 -m http.server 8080 -d /path/to/your/kernel/modules/dir/
+
+# In the FreeBSD guest
+fetch http://10.0.2.2:8080/your_kernel_module.ko
+```
 
 ## Building rust into the kernel
 

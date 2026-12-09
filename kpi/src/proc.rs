@@ -26,10 +26,10 @@
  * SUCH DAMAGE.
  */
 
-use crate::bindings::{MAXCOMLEN, proc, ucred};
+use crate::bindings::{MAXCOMLEN, proc, ucred, pgrp, session, pid_t};
 use crate::ffi::{Ptr, Refcounted};
 use crate::prelude::*;
-use core::ffi::c_char;
+use core::ffi::{CStr, c_char};
 use core::ptr::NonNull;
 
 define_wrapper_type!(CurThread, thread);
@@ -39,6 +39,9 @@ define_wrapper_type!(Thread, thread);
 define_wrapper_type!(Proc, proc);
 
 define_wrapper_type!(Ucred, ucred);
+
+define_wrapper_type!(Pgrp, pgrp);
+define_wrapper_type!(Session, session);
 
 impl CurThread {
     // b - created at fork, never changes
@@ -97,6 +100,12 @@ impl CurProc {
 impl Proc {
     // b - created at fork, never changes
     define_getter!(p_pid, i32);
+
+    // (c +  e) Pointer to process group
+    // c - locked by proc mtx
+    // e - locked by proctree_lock lock
+    // TODO: Make unsafe
+    define_getter!(p_pgrp, *mut pgrp);
 }
 
 impl Ucred {
@@ -122,6 +131,74 @@ unsafe impl Refcounted for Ucred {
     }
 }
 
+pub struct ProcLockGuard<'a> {
+    proc: &'a Proc,
+}
+
+impl ProcLockGuard<'_> {
+    pub fn pgrp(&self) -> &Pgrp {
+        let ptr = self.proc.p_pgrp();
+        unsafe { ptr.cast::<Pgrp>().as_ref().unwrap() }
+    }
+}
+
+impl Drop for ProcLockGuard<'_> {
+    fn drop(&mut self) {
+        let proc_ptr = self.proc.as_ptr();
+        let mtx_ptr = unsafe { &raw mut (*proc_ptr).p_mtx };
+        unsafe { bindings::fn_mtx_unlock(mtx_ptr) };
+    }
+}
+
+impl Pgrp {
+    // (c) const until freeing
+    define_getter!(pg_session, *mut session);
+
+    pub fn session(&self) -> &Session {
+        let ptr = self.pg_session();
+        unsafe { ptr.cast::<Session>().as_ref().unwrap() }
+    }
+}
+
+impl Session {
+    // (c) const until freeing
+    define_getter!(s_sid, pid_t);
+}
+
+unsafe impl Refcounted for Session {
+    fn acquire_ref(s: &Self) {
+        unsafe { bindings::sess_hold(s.as_ptr()) };
+    }
+    unsafe fn release_ref(ptr: NonNull<Session>) -> bool {
+        unsafe { bindings::sess_release(ptr.as_ptr().cast::<session>()) };
+        false
+    }
+}
+
+pub struct SessionLockGuard<'a> {
+    sess: &'a Session,
+}
+
+impl SessionLockGuard<'_> {
+    pub fn login_bytes(&self) -> &[u8; 40] {
+        let sess_ptr = self.sess.as_ptr();
+        let login_ptr = unsafe { &raw mut (*sess_ptr).s_login };
+        unsafe { login_ptr.as_ref().unwrap() }
+    }
+
+    pub fn login(&self) -> Result<&CStr> {
+        CStr::from_bytes_until_nul(self.login_bytes()).map_err(|_| EINVAL)
+    }
+}
+
+impl Drop for SessionLockGuard<'_> {
+    fn drop(&mut self) {
+        let sess_ptr = self.sess.as_ptr();
+        let mtx_ptr = unsafe { &raw mut (*sess_ptr).s_mtx };
+        unsafe { bindings::fn_mtx_unlock(mtx_ptr) };
+    }
+}
+
 #[doc(hidden)]
 pub mod wrappers {
     use super::*;
@@ -136,5 +213,35 @@ pub mod wrappers {
 
     pub fn cr_cansee(cr1: &Ucred, cr2: &Ucred) -> bool {
         unsafe { bindings::cr_cansee(cr1.as_ptr(), cr2.as_ptr()) == 0 }
+    }
+
+    pub fn PROC_LOCK(proc: &Proc) -> ProcLockGuard<'_> {
+        let proc_ptr = proc.as_ptr();
+        let mtx_ptr = unsafe { &raw mut (*proc_ptr).p_mtx };
+        unsafe { bindings::fn_mtx_lock(mtx_ptr) };
+        ProcLockGuard { proc }
+    }
+
+    pub fn PROC_UNLOCK(proc_lock: ProcLockGuard) {
+        drop(proc_lock);
+    }
+
+    pub fn sess_hold(sess: &Session) -> Ptr<Session> {
+        Ptr::from_ref(sess)
+    }
+
+    pub fn sess_release(sess: Ptr<Session>) {
+        drop(sess);
+    }
+
+    pub fn SESS_LOCK(sess: &Session) -> SessionLockGuard<'_> {
+        let sess_ptr = sess.as_ptr();
+        let mtx_ptr = unsafe { &raw mut (*sess_ptr).s_mtx };
+        unsafe { bindings::fn_mtx_lock(mtx_ptr) };
+        SessionLockGuard { sess }
+    }
+
+    pub fn SESS_UNLOCK(sess_lock: SessionLockGuard) {
+        drop(sess_lock);
     }
 }

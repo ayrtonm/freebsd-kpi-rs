@@ -42,6 +42,17 @@ define_wrapper_type!(CDev, cdev);
 impl CDev {
     define_getter!(si_drv1, *mut c_void);
     define_getter!(si_drv2, *mut c_void);
+
+    pub fn name(&self) -> Result<&CStr> {
+        CStr::from_bytes_until_nul(self.name_bytes()).map_err(|_| EINVAL)
+    }
+
+    pub fn name_bytes(&self) -> &[u8] {
+        let cdev_ptr = self.as_ptr();
+        let name_ptr = unsafe { &raw mut (*cdev_ptr).si_name };
+        // FIXME: Check that the si_name can't change and needs no locks to access
+        unsafe { name_ptr.as_ref().unwrap() }
+    }
 }
 
 pub trait CDevSwInternal {
@@ -87,12 +98,12 @@ define_interface! {
     };
 }
 
-pub struct MakeDevArgs<T> {
+pub struct MakeDevArgs<'a, T> {
     pub flags: i32,
     pub uid: i32,
     pub gid: i32,
     pub mode: i32,
-    pub name: &'static CStr,
+    pub name: Option<&'a CStr>,
     sc: Ptr<Softc<T>>,
     size: usize,
     cdevsw_ptr: *mut bindings::cdevsw,
@@ -246,10 +257,10 @@ pub mod wrappers {
     use core::ptr::null_mut;
 
     /// Initializes a [`MakeDevArgs`] for the given cdevsw (as declared by [`define_cdev!`][crate::define_cdev]).
-    pub fn make_dev_args_init<D: CDevSw>(
+    pub fn make_dev_args_init<'a, D: CDevSw>(
         sc: Ptr<Softc<D::Softc>>,
         dev: &'static D,
-    ) -> MakeDevArgs<D::Softc> {
+    ) -> MakeDevArgs<'a, D::Softc> {
         MakeDevArgs {
             sc,
             // Follows make_dev_args_init's behavior
@@ -258,12 +269,12 @@ pub mod wrappers {
             uid: 0,
             gid: 0,
             mode: 0,
-            name: c"",
+            name: None,
             cdevsw_ptr: dev.get_cdevsw_ptr(),
         }
     }
 
-    pub fn make_dev_s<T: 'static>(args: MakeDevArgs<T>) -> Result<Ptr<Softc<T>>> {
+    pub fn make_dev_s<'a, T: 'static>(args: MakeDevArgs<'a, T>) -> Result<Ptr<Softc<T>>> {
         let mut outp = null_mut();
 
         let mut args_raw = bindings::make_dev_args::default();
@@ -274,13 +285,17 @@ pub mod wrappers {
         args_raw.mda_mode = args.mode;
         args_raw.mda_si_drv1 = Ptr::as_raw(&args.sc).cast::<c_void>();
         args_raw.mda_devsw = args.cdevsw_ptr;
+        let name_ptr = match args.name {
+            Some(name) => name.as_ptr(),
+            None => c"".as_ptr(),
+        };
 
         let res = unsafe {
             bindings::make_dev_s(
                 &raw mut args_raw,
                 &raw mut outp,
                 c"%s".as_ptr(),
-                args.name.as_ptr(),
+                name_ptr,
             )
         };
         if res != 0 {

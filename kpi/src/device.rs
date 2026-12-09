@@ -452,7 +452,7 @@ pub mod wrappers {
         let name_ptr = unsafe { bindings::device_get_desc(dev.as_ptr()) };
         assert!(!name_ptr.is_null());
         let name = unsafe { CStr::from_ptr(name_ptr) };
-        ArrayCString::new(name)
+        ArrayCString::from_c_str(name)
     }
 
     /// Returns a copy of the device name
@@ -462,7 +462,7 @@ pub mod wrappers {
             return Err(ENULLPTR);
         }
         let name = unsafe { CStr::from_ptr(name_ptr) };
-        Ok(ArrayCString::new(name))
+        Ok(ArrayCString::from_c_str(name))
     }
 
     /// Returns a copy of the device name and unit number
@@ -472,7 +472,7 @@ pub mod wrappers {
             return Err(ENULLPTR);
         }
         let name = unsafe { CStr::from_ptr(name_ptr) };
-        Ok(ArrayCString::new(name))
+        Ok(ArrayCString::from_c_str(name))
     }
 
     pub fn device_add_child(

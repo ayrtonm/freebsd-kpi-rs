@@ -39,11 +39,22 @@ const ARRAY_STRING_LEN: usize = 24;
 pub struct ArrayCString([u8; ARRAY_STRING_LEN]);
 
 impl ArrayCString {
-    pub fn new(msg: &CStr) -> Self {
-        Self::try_new(msg).unwrap()
+    pub fn new() -> Self {
+        Self::from_c_str(c"")
     }
 
-    pub fn try_new(msg: &CStr) -> Result<Self> {
+    pub fn from_bytes(msg: &[u8]) -> Self {
+        let mut s = Self::new();
+        for &b in msg {
+            s.push(b);
+        }
+        s
+    }
+    pub fn from_c_str(msg: &CStr) -> Self {
+        Self::try_from_c_str(msg).unwrap()
+    }
+
+    pub fn try_from_c_str(msg: &CStr) -> Result<Self> {
         let msg = msg.to_bytes_with_nul();
         if msg.len() > ARRAY_STRING_LEN {
             return Err(EINVAL);
