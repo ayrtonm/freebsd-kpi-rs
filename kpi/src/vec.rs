@@ -35,7 +35,7 @@ use core::alloc::Layout;
 use core::ffi::c_void;
 use core::fmt::{Debug, Formatter};
 use core::marker::PhantomData;
-use core::mem::{forget, replace};
+use core::mem::{forget, swap, replace};
 use core::ops::{Deref, DerefMut};
 use core::ptr::{NonNull, drop_in_place, read, write};
 use core::{fmt, ptr, slice};
@@ -197,6 +197,17 @@ impl<T, M: Malloc> Vec<T, M> {
         }
         self.len -= 1;
         Some(unsafe { read(self.as_mut_ptr().add(self.len)) })
+    }
+
+    pub fn swap_remove(&mut self, idx: usize) -> T {
+        assert!(self.len() != 0);
+        let last_idx = self.len() - 1;
+        if idx != last_idx {
+            let slice = self.as_mut_slice();
+            let [x, last] = slice.get_disjoint_mut([idx, last_idx]).unwrap();
+            swap(x, last);
+        }
+        self.pop().unwrap()
     }
 
     pub fn into_boxed_slice(self, flags: MallocFlags) -> Box<[T], M> {
