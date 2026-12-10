@@ -222,6 +222,7 @@ FN1(sx_slock, void, struct sx *);
 FN1(sx_sunlock, void, struct sx *);
 FN1(sx_xlock, void, struct sx *);
 FN1(sx_xunlock, void, struct sx *);
+FN1(sx_xlocked, int, struct sx *);
 FN5(sx_sleep, int, void *, struct sx *, int, const char *, int);
 
 FN1(callout_drain, int, struct callout*);

@@ -832,6 +832,8 @@ pub const __STDC_EMBED_NOT_FOUND__: i32 = 0;
 pub const __STDC_EMBED_FOUND__: i32 = 1;
 pub const __STDC_EMBED_EMPTY__: i32 = 2;
 pub const _KERNEL: i32 = 1;
+pub const KLD_MODULE: i32 = 1;
+pub const KLD_TIED: i32 = 1;
 pub const HAVE_KERNEL_OPTION_HEADERS: i32 = 1;
 pub const WITH_VIRTIO: i32 = 1;
 pub const WITH_SOUND: i32 = 1;
@@ -890,7 +892,7 @@ pub const NBBY: i32 = 8;
 pub const BSD: i32 = 199506;
 pub const BSD4_3: i32 = 1;
 pub const BSD4_4: i32 = 1;
-pub const __FreeBSD_version: i32 = 1600032;
+pub const __FreeBSD_version: i32 = 1600033;
 pub const P_OSREL_SIGWAIT: i32 = 700000;
 pub const P_OSREL_SIGSEGV: i32 = 700004;
 pub const P_OSREL_MAP_ANON: i32 = 800104;
@@ -1275,7 +1277,7 @@ pub const MAKEDEV_NOWAIT: i32 = 4;
 pub const MAKEDEV_WAITOK: i32 = 8;
 pub const MAKEDEV_ETERNAL: i32 = 16;
 pub const MAKEDEV_CHECKNAME: i32 = 32;
-pub const MAKEDEV_ETERNAL_KLD: i32 = 16;
+pub const MAKEDEV_ETERNAL_KLD: i32 = 0;
 pub const IOCPARM_SHIFT: i32 = 13;
 pub const IOCPARM_MASK: i32 = 8191;
 pub const IOCPARM_MAX: i32 = 8192;
@@ -2393,6 +2395,8 @@ pub const TDB_BOUNDARY: i32 = 32768;
 pub const TDB_COREDUMPREQ: i32 = 65536;
 pub const TDB_SCREMOTEREQ: i32 = 131072;
 pub const TDB_SET_SC_RET: i32 = 262144;
+pub const TDB_REMOTEREQ: i32 = 196608;
+pub const TDB_INREMOTEREQ: i32 = 524288;
 pub const TDP_OLDMASK: i32 = 1;
 pub const TDP_INKTR: i32 = 2;
 pub const TDP_INKTRACE: i32 = 4;
@@ -2536,6 +2540,7 @@ pub const SINGLE_ALLPROC: i32 = 3;
 pub const PID_MAX: i32 = 99999;
 pub const NO_PID: i32 = 100000;
 pub const THREAD0_TID: i32 = 100000;
+pub const PROC_COW_MAX: i64 = 4294967295;
 pub const FR2_DROPSIG_CAUGHT: i32 = 1;
 pub const FR2_SHARE_PATHS: i32 = 2;
 pub const FR2_KPROC: i32 = 4;
@@ -2869,11 +2874,7 @@ pub const APIC_CMC_INT: i32 = 242;
 pub const APIC_IPI_INTS: i32 = 243;
 pub const IPI_RENDEZVOUS: i32 = 243;
 pub const IPI_INVLOP: i32 = 244;
-pub const IPI_INVLTLB: i32 = 244;
-pub const IPI_INVLPG: i32 = 245;
-pub const IPI_INVLRNG: i32 = 246;
-pub const IPI_INVLCACHE: i32 = 247;
-pub const IPI_BITMAP_VECTOR: i32 = 248;
+pub const IPI_BITMAP_VECTOR: i32 = 245;
 pub const IPI_AST: i32 = 0;
 pub const IPI_PREEMPT: i32 = 1;
 pub const IPI_HARDCLOCK: i32 = 2;
@@ -3231,6 +3232,31 @@ pub const AMDID_COREID_SIZE_SHIFT: i32 = 12;
 pub const AMDID_INVLPGB_MAXCNT: i32 = 65535;
 pub const AMDID_RDPRU_SHIFT: i32 = 16;
 pub const AMDID_RDPRU_ID: i64 = 4294901760;
+pub const AMDFE2_NO_NESTED_DATA_BP: i32 = 1;
+pub const AMDFE2_FSGSKGSBASE_NS: i32 = 2;
+pub const AMDFE2_LFENCE_SERIALIZE: i32 = 4;
+pub const AMDFE2_SMM_PGCFG_LOCK: i32 = 8;
+pub const AMDFE2_TLBSYNC_SFW_NO: i32 = 16;
+pub const AMDFE2_VERW_CLEAR: i32 = 32;
+pub const AMDFE2_NULL_SEL_CLR_BASE: i32 = 64;
+pub const AMDFE2_UAI: i32 = 128;
+pub const AMDFE2_AUTOIBRS: i32 = 256;
+pub const AMDFE2_NO_SMM_CTL_MSR: i32 = 512;
+pub const AMDFE2_L2TLB_SIZE_X32: i32 = 16384;
+pub const AMDFE2_CPUID_USER_DIS: i32 = 131072;
+pub const AMDFE2_PREFETCHI: i32 = 1048576;
+pub const AMDFE2_WORKLOAD_CLASS: i32 = 4194304;
+pub const AMDFE2_AVX512_BMM: i32 = 8388608;
+pub const AMDFE2_ERAPS: i32 = 16777216;
+pub const AMDFE2_SBPB: i32 = 134217728;
+pub const AMDFE2_IBPB_BRTYPE: i32 = 268435456;
+pub const AMDFE2_SRSO_NO: i32 = 536870912;
+pub const AMDFE2_SRSO_USER_KERNEL_NO: i32 = 1073741824;
+pub const AMDFE2_SRSO_BP_SPEC_REDUCE: i64 = 2147483648;
+pub const AMDFE2_ECX_TSA_SQ_NO: i32 = 2;
+pub const AMDFE2_ECX_TSA_L1_NO: i32 = 4;
+pub const AMDFE2_ECX_TSA_FILL_NO: i32 = 128;
+pub const AMDFE2_ECX_BTB_CTX_ISOLATION: i32 = 256;
 pub const CPUID_STDEXT_FSGSBASE: i32 = 1;
 pub const CPUID_STDEXT_TSC_ADJUST: i32 = 2;
 pub const CPUID_STDEXT_SGX: i32 = 4;
@@ -4566,7 +4592,7 @@ pub const CTLFLAG_SECURE2: i32 = 135266304;
 pub const CTLFLAG_SECURE3: i32 = 136314880;
 pub const OID_AUTO: i32 = -1;
 pub const CTL_AUTO_START: i32 = 256;
-pub const SYSCTL_CT_ASSERT_MASK: i32 = 0;
+pub const SYSCTL_CT_ASSERT_MASK: i32 = 15;
 pub const REQ_UNWIRED: i32 = 1;
 pub const REQ_WIRED: i32 = 2;
 pub const SCTL_MASK32: i32 = 1;
@@ -5083,6 +5109,7 @@ pub const VMMDEV_IOCTL_LOCK_ALL_VCPUS: i32 = 8;
 pub const VMMDEV_IOCTL_ALLOC_VCPU: i32 = 16;
 pub const VMMDEV_IOCTL_MAYBE_ALLOC_VCPU: i32 = 32;
 pub const VMMDEV_IOCTL_PPT: i32 = 64;
+pub const VMMDEV_IOCTL_REINIT: i32 = 128;
 pub const VMMCTL_CREATE_DESTROY_ON_CLOSE: i32 = 1;
 pub const VMMCTL_FLAGS_MASK: i32 = 1;
 pub const PR_ATOMIC: i32 = 1;
@@ -5101,7 +5128,6 @@ pub const SOCK_CLOEXEC: i32 = 268435456;
 pub const SOCK_NONBLOCK: i32 = 536870912;
 pub const SOCK_CLOFORK: i32 = 1073741824;
 pub const ACCEPT4_INHERIT: i32 = 1;
-pub const ACCEPT4_COMPAT: i32 = 2;
 pub const SO_DEBUG: i32 = 1;
 pub const SO_ACCEPTCONN: i32 = 2;
 pub const SO_REUSEADDR: i32 = 4;
@@ -5310,7 +5336,6 @@ pub const MSG_DONTWAIT: i32 = 128;
 pub const MSG_EOF: i32 = 256;
 pub const MSG_NOTIFICATION: i32 = 8192;
 pub const MSG_NBIO: i32 = 16384;
-pub const MSG_COMPAT: i32 = 32768;
 pub const MSG_SOCALLBCK: i32 = 65536;
 pub const MSG_NOSIGNAL: i32 = 131072;
 pub const MSG_CMSG_CLOEXEC: i32 = 262144;
@@ -20371,31 +20396,6 @@ pub struct sock_timestamp_info {
     pub st_info_pad0: __uint32_t,
     pub st_info_rsv: [__uint64_t; 7usize],
 }
-#[repr(C)]
-#[derive(Debug, Default, Copy, Clone)]
-pub struct osockaddr {
-    pub sa_family: ::core::ffi::c_ushort,
-    pub sa_data: [::core::ffi::c_char; 14usize],
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct omsghdr {
-    pub msg_name: *mut ::core::ffi::c_char,
-    pub msg_namelen: ::core::ffi::c_int,
-    pub msg_iov: *mut iovec,
-    pub msg_iovlen: ::core::ffi::c_int,
-    pub msg_accrights: *mut ::core::ffi::c_char,
-    pub msg_accrightslen: ::core::ffi::c_int,
-}
-impl Default for omsghdr {
-    fn default() -> Self {
-        let mut s = ::core::mem::MaybeUninit::<Self>::uninit();
-        unsafe {
-            ::core::ptr::write_bytes(s.as_mut_ptr(), 0, 1);
-            s.assume_init()
-        }
-    }
-}
 pub const SHUT_RD: shutdown_how = 0;
 pub const SHUT_WR: shutdown_how = 1;
 pub const SHUT_RDWR: shutdown_how = 2;
@@ -24194,6 +24194,10 @@ unsafe extern "C" {
         file: *const ::core::ffi::c_char,
         line: ::core::ffi::c_int,
     );
+    pub fn thread_lock_block(arg1: *mut thread) -> *mut mtx;
+    pub fn thread_lock_unblock(arg1: *mut thread, arg2: *mut mtx);
+    pub fn thread_lock_block_wait(arg1: *mut thread);
+    pub fn thread_lock_set(arg1: *mut thread, arg2: *mut mtx);
     pub fn mtx_pool_create(
         mtx_name: *const ::core::ffi::c_char,
         pool_size: ::core::ffi::c_int,
@@ -24323,6 +24327,7 @@ unsafe extern "C" {
     #[link_name = "sigallowstop__extern"]
     pub fn sigallowstop(prev: ::core::ffi::c_int);
     pub fn cursig(td: *mut thread) -> ::core::ffi::c_int;
+    pub fn cursig_ast(td: *mut thread) -> ::core::ffi::c_int;
     pub fn execsigs(p: *mut proc_);
     pub fn killproc(p: *mut proc_, why: *const ::core::ffi::c_char);
     pub fn ksiginfo_alloc(mwait: ::core::ffi::c_int) -> *mut ksiginfo_t;
@@ -24342,6 +24347,11 @@ unsafe extern "C" {
     pub fn postsig(sig: ::core::ffi::c_int) -> ::core::ffi::c_int;
     pub fn kern_psignal(p: *mut proc_, sig: ::core::ffi::c_int);
     pub fn ptracestop(
+        td: *mut thread,
+        sig: ::core::ffi::c_int,
+        si: *mut ksiginfo_t,
+    ) -> ::core::ffi::c_int;
+    pub fn ptracestop_boundary(
         td: *mut thread,
         sig: ::core::ffi::c_int,
         si: *mut ksiginfo_t,
@@ -24508,10 +24518,6 @@ unsafe extern "C" {
     pub fn fork_trampoline();
     #[link_name = "get_cyclecount__extern"]
     pub fn get_cyclecount() -> u_int64_t;
-    pub fn thread_lock_block(arg1: *mut thread) -> *mut mtx;
-    pub fn thread_lock_unblock(arg1: *mut thread, arg2: *mut mtx);
-    pub fn thread_lock_block_wait(arg1: *mut thread);
-    pub fn thread_lock_set(arg1: *mut thread, arg2: *mut mtx);
     pub static mut pid_max: pid_t;
     pub static mut pidhashtbl: *mut pidhashhead;
     pub static mut pidhashtbl_lock: *mut sx;
@@ -24650,6 +24656,7 @@ unsafe extern "C" {
     pub fn pstats_free(ps: *mut pstats);
     pub fn proc_clear_orphan(p: *mut proc_);
     pub fn reaper_abandon_children(p: *mut proc_, exiting: bool_);
+    pub fn reaper_adopt(p: *mut proc_);
     pub fn securelevel_ge(cr: *mut ucred, level: ::core::ffi::c_int) -> ::core::ffi::c_int;
     pub fn securelevel_gt(cr: *mut ucred, level: ::core::ffi::c_int) -> ::core::ffi::c_int;
     pub fn sess_hold(arg1: *mut session);
@@ -25304,6 +25311,11 @@ unsafe extern "C" {
         cp: *mut ::core::ffi::c_void,
         base: *mut ::core::ffi::c_void,
         cnt: usize,
+        uio: *mut uio,
+    ) -> ::core::ffi::c_int;
+    pub fn uioread_stable_object(
+        obj: *mut vm_object,
+        obj_size: off_t,
         uio: *mut uio,
     ) -> ::core::ffi::c_int;
     pub fn updateiov(uiop: *const uio, iovp: *mut ::core::ffi::c_void) -> ::core::ffi::c_int;
@@ -26405,6 +26417,7 @@ unsafe extern "C" {
     ) -> ::core::ffi::c_int;
     #[link_name = "fo_cmp__extern"]
     pub fn fo_cmp(fp1: *mut file, fp2: *mut file, td: *mut thread) -> ::core::ffi::c_int;
+    pub fn finit_open(fp: *mut file, vp: *mut vnode, flags: ::core::ffi::c_int);
     pub fn rangelock_init(lock: *mut rangelock);
     pub fn rangelock_destroy(lock: *mut rangelock);
     pub fn rangelock_unlock(lock: *mut rangelock, cookie: *mut ::core::ffi::c_void);
@@ -26894,6 +26907,7 @@ unsafe extern "C" {
     pub static mut invpcid_works: ::core::ffi::c_int;
     pub static mut invlpgb_works: ::core::ffi::c_int;
     pub static mut invlpgb_maxcnt: ::core::ffi::c_int;
+    pub static mut invlpgb_tlbsync2: ::core::ffi::c_int;
     pub static mut pmap_pcid_invlpg_workaround: ::core::ffi::c_int;
     pub static mut pmap_pcid_invlpg_workaround_uena: ::core::ffi::c_int;
     pub fn pmap_activate_boot(pmap: pmap_t);
@@ -28121,7 +28135,6 @@ unsafe extern "C" {
     ) -> ::core::ffi::c_int;
     pub fn soopt_getm(sopt: *mut sockopt, mp: *mut *mut mbuf) -> ::core::ffi::c_int;
     pub fn soopt_mcopyin(sopt: *mut sockopt, m: *mut mbuf) -> ::core::ffi::c_int;
-    pub fn soopt_mcopyout(sopt: *mut sockopt, m: *mut mbuf) -> ::core::ffi::c_int;
     pub fn accept_filt_getopt(arg1: *mut socket, arg2: *mut sockopt) -> ::core::ffi::c_int;
     pub fn accept_filt_setopt(arg1: *mut socket, arg2: *mut sockopt) -> ::core::ffi::c_int;
     pub fn so_setsockopt(
@@ -28258,11 +28271,10 @@ unsafe extern "C" {
     pub fn soreserve(so: *mut socket, sndcc: u_long, rcvcc: u_long) -> ::core::ffi::c_int;
     pub fn sorflush(so: *mut socket);
     pub fn sosend(
-        so: *mut socket,
-        addr: *mut sockaddr,
-        uio: *mut uio,
-        top: *mut mbuf,
-        control: *mut mbuf,
+        arg1: *mut socket,
+        arg2: *mut sockaddr,
+        arg3: *mut mbuf,
+        arg4: *mut mbuf,
         flags: ::core::ffi::c_int,
         td: *mut thread,
     ) -> ::core::ffi::c_int;
@@ -28379,6 +28391,7 @@ unsafe extern "C" {
     pub fn fn_sx_sunlock(a: *mut sx);
     pub fn fn_sx_xlock(a: *mut sx);
     pub fn fn_sx_xunlock(a: *mut sx);
+    pub fn fn_sx_xlocked(a: *mut sx) -> ::core::ffi::c_int;
     pub fn fn_sx_sleep(
         a: *mut ::core::ffi::c_void,
         b: *mut sx,

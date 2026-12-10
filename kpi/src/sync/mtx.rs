@@ -261,6 +261,12 @@ pub mod wrappers {
 
         let mtx_ptr = mtx_impl.inner.get();
         unsafe {
+            // Allowing recursive mutex would let you create multiple &mut T to the same thing
+            // Omitting MTX_RECURSE doesn't do anything without INVARIANTS/WITNESS so let's enforce
+            // it like this
+            if bindings::fn_mtx_owned(mtx_ptr) != 0 {
+                panic!("mtx_lock called again on mutex held by current thread");
+            }
             bindings::fn_mtx_lock(mtx_ptr);
         };
         MutexGuard {
@@ -273,6 +279,12 @@ pub mod wrappers {
 
         let mtx_ptr = mtx_impl.inner.get();
         unsafe {
+            // Allowing recursive mutex would let you create multiple &mut T to the same thing
+            // Omitting MTX_RECURSE doesn't do anything without INVARIANTS/WITNESS so let's enforce
+            // it like this
+            if bindings::fn_mtx_owned(mtx_ptr) != 0 {
+                panic!("mtx_lock_spin called again on mutex held by current thread");
+            }
             bindings::fn_mtx_lock_spin(mtx_ptr);
         };
         SpinLockGuard {

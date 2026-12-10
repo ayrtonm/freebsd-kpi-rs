@@ -141,7 +141,13 @@ pub mod wrappers {
 
     pub fn sx_xlock<T>(lock: &SxLock<T>) -> SxExclusiveGuard<'_, T> {
         let sx_ptr = lock.inner.get();
-        unsafe { bindings::fn_sx_xlock(sx_ptr) };
+        // Allowing recursive mutex would let you create multiple &mut T to the same thing
+        unsafe {
+            if bindings::fn_sx_xlocked(sx_ptr) != 0 {
+                panic!("sx_xlock called again on sx lock held by current thread");
+            }
+            bindings::fn_sx_xlock(sx_ptr)
+        };
         SxExclusiveGuard {
             lock,
             _marker: PhantomData,
@@ -219,4 +225,8 @@ mod tests {
     extern "C" fn fn_sx_sunlock() {}
     #[unsafe(no_mangle)]
     extern "C" fn fn_sx_xunlock() {}
+    #[unsafe(no_mangle)]
+    extern "C" fn fn_sx_xlocked() -> u64 {
+        0
+    }
 }
