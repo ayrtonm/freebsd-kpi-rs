@@ -29,6 +29,7 @@
 use crate::malloc::{Malloc, MallocFlags};
 use crate::prelude::*;
 use crate::vec::Vec;
+use core::cmp::min;
 use core::ffi::CStr;
 use core::fmt::Debug;
 use core::ops::Deref;
@@ -75,6 +76,9 @@ impl ArrayCString {
     }
 
     pub fn push(&mut self, b: u8) -> usize {
+        if b == 0 {
+            return 0;
+        }
         if self.count_bytes() + 1 + 1 > ARRAY_STRING_LEN {
             return 0;
         }
@@ -94,13 +98,12 @@ impl ArrayCString {
         if self.count_bytes() + other.count_bytes() + 1 > ARRAY_STRING_LEN {
             return 0;
         }
-        let mut added = 0;
         let start_idx = self.count_bytes();
-        for &b in other.to_bytes() {
-            self.0[start_idx + added] = b;
-            added += 1;
-        }
-        added
+        let src = other.to_bytes();
+        let end_idx = start_idx + src.len();
+        self.0[start_idx..end_idx].copy_from_slice(src);
+        self.0[end_idx] = 0;
+        src.len()
     }
 }
 
@@ -172,32 +175,27 @@ impl<M: Malloc> CString<M> {
     }
 
     pub fn push(&mut self, b: u8) -> Result<()> {
-        match self.0.last_mut() {
-            Some(null_byte) => {
-                *null_byte = b;
-            }
-            None => {
-                let res = self.0.push_within_capacity(b);
-                if res.is_err() {
-                    return Err(ENOBUFS);
-                }
-            }
+        if b == 0 {
+            return Err(EINVAL);
         }
-        let res = self.0.push_within_capacity(0);
-        if res.is_err() {
+        if self.0.length() >= self.0.capacity() {
             return Err(ENOBUFS);
         }
 
+        let null_idx = self.0.length() - 1;
+        self.0[null_idx] = b;
+        // Can't fail since we checked for space above
+        self.0.push_within_capacity(0).unwrap();
         Ok(())
     }
 
     pub fn pop(&mut self, n: usize) {
-        for _ in 0..n + 1 {
-            if self.0.pop().is_none() {
-                return;
-            }
+        let pop_len = min(n, self.0.length() - 1);
+        for _ in 0..pop_len {
+            self.0.pop();
         }
-        assert!(self.0.push_within_capacity(0).is_ok());
+        let null_idx = self.0.length() - 1;
+        self.0[null_idx] = 0;
     }
 
     pub fn push_c_str(&mut self, other: &CStr) -> usize {
