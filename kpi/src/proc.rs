@@ -101,12 +101,6 @@ impl CurProc {
 impl Proc {
     // b - created at fork, never changes
     define_getter!(p_pid, i32);
-
-    // (c +  e) Pointer to process group
-    // c - locked by proc mtx
-    // e - locked by proctree_lock lock
-    // TODO: Make unsafe
-    define_getter!(p_pgrp, *mut pgrp);
 }
 
 impl Ucred {
@@ -137,9 +131,19 @@ pub struct ProcLockGuard<'a> {
 }
 
 impl ProcLockGuard<'_> {
-    pub fn pgrp(&self) -> &Pgrp {
-        let ptr = self.proc.p_pgrp();
-        unsafe { ptr.cast::<Pgrp>().as_ref().unwrap() }
+    // (c + e) Pointer to process group
+    // c - locked by proc mtx
+    // e - locked by proctree_lock lock
+    fn p_pgrp(&self) -> *mut pgrp {
+        let ptr = self.proc.as_ptr();
+        // SAFETY: We locked proc->p_mtx so this is fine
+        unsafe { (*ptr).p_pgrp }
+    }
+
+    // Can be `None` after leavepgrp
+    pub fn pgrp(&self) -> Option<&Pgrp> {
+        let ptr = self.p_pgrp();
+        unsafe { ptr.cast::<Pgrp>().as_ref() }
     }
 }
 
@@ -188,7 +192,8 @@ impl SessionLockGuard<'_> {
         let login_ptr = unsafe { &raw mut (*sess_ptr).s_login };
         // cast from *mut [c_char; N] to u8
         let ptr = login_ptr.cast::<u8>();
-        let len = unsafe { login_ptr.as_ref().unwrap().len() };
+        const fn array_ptr_len<T, const N: usize>(_: *mut [T; N]) -> usize { N }
+        let len = array_ptr_len(login_ptr);
         unsafe { from_raw_parts(ptr, len) }
     }
 

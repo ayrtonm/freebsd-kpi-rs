@@ -134,7 +134,9 @@ impl CDevSw for CmdRunnerDev {
                 // methods below (mostly defined in kpi/src/proc.rs) guarantee the locking rules are
                 // followed.
 
-                // Borrow &uio->uio_td to get a &Thread and assert it's not NULL
+                // Borrow &uio->uio_td to get a &Thread and assert it's not NULL. devfs_write_f
+                // deferences its td arg and KASSERTs uio->uio_td == td before calling d_write so
+                // this shouldn't be NULL.
                 let td = uio.thread().expect("found NULL uio_td field");
                 // Borrow &td->td_proc to get a &Proc. td_proc is set once so no lock is needed
                 let proc = td.proc();
@@ -142,8 +144,9 @@ impl CDevSw for CmdRunnerDev {
                 // The pgrp method only exists on the ProcLockGuard this returns guaranteeing it's
                 // only accessed with the lock held.
                 let proc_guard = PROC_LOCK(proc);
-                // Borrow &proc->p_pgrp to get a &Pgrp
-                let pgrp = proc_guard.pgrp();
+                // Borrow &proc->p_pgrp to get a &Pgrp and assert it's not NULL. The process is
+                // running a syscall so it better have a process group.
+                let pgrp = proc_guard.pgrp().expect("found NULL p_pgrp field");
                 // Borrow &pgrp->pg_session to get a &Session. The field is const until freeing so
                 // no lock is needed.
                 let sess = pgrp.session();
