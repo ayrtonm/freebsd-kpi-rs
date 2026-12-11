@@ -50,7 +50,18 @@ pub struct IntrIsrcf(pub c_int);
 
 impl AsRustType<'_, MapData> for *mut intr_map_data {
     unsafe fn as_rust_type(&self) -> MapData {
-        MapData::new(*self)
+        let map_data_ptr = *self;
+        let ty = unsafe { (*map_data_ptr).type_ };
+        match ty {
+            bindings::INTR_MAP_DATA_ACPI => MapData::ACPI,
+            bindings::INTR_MAP_DATA_FDT => {
+                let fdt_data_ptr = map_data_ptr as *const intr_map_data_fdt;
+                MapData::FDT(MapDataFDT(fdt_data_ptr))
+            }
+            bindings::INTR_MAP_DATA_GPIO => MapData::GPIO,
+            bindings::INTR_MAP_DATA_MSI => MapData::MSI,
+            _ => MapData::Unknown,
+        }
     }
 }
 
@@ -269,22 +280,6 @@ impl MapDataFDT {
     pub fn cells(&self) -> &[pcell_t] {
         let fdt_data_ref = unsafe { self.0.as_ref().unwrap() };
         unsafe { fdt_data_ref.cells.as_slice(fdt_data_ref.ncells as usize) }
-    }
-}
-
-impl MapData {
-    pub fn new(map_data_ptr: *mut intr_map_data) -> Self {
-        let ty = unsafe { (*map_data_ptr).type_ };
-        match ty {
-            bindings::INTR_MAP_DATA_ACPI => Self::ACPI,
-            bindings::INTR_MAP_DATA_FDT => {
-                let fdt_data_ptr = map_data_ptr as *const intr_map_data_fdt;
-                Self::FDT(MapDataFDT(fdt_data_ptr))
-            }
-            bindings::INTR_MAP_DATA_GPIO => Self::GPIO,
-            bindings::INTR_MAP_DATA_MSI => Self::MSI,
-            _ => Self::Unknown,
-        }
     }
 }
 

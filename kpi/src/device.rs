@@ -28,12 +28,13 @@
 
 use crate::bindings::{_device, DS_ATTACHED, device_state_t, device_t, driver_t, kobjop_desc};
 use crate::driver::Driver;
-use crate::ffi::{ArrayCString, Ptr, Softc, Uninit};
-use crate::kobj::{AsCType, AsRustType, rust_driver_marker_desc};
+use crate::ffi::{ArrayCString, Softc, Uninit};
+use crate::kobj::{AsCType, AsRustType};
+use crate::malloc::Malloc;
 use crate::prelude::*;
 use crate::vec::Vec;
 use crate::{ErrCode, define_interface};
-use core::ffi::{CStr, c_int};
+use core::ffi::{CStr, c_int, c_void};
 use core::fmt::{Debug, Formatter};
 use core::ptr::null_mut;
 use core::{fmt, ptr};
@@ -282,33 +283,6 @@ pub mod wrappers {
         ptr::eq(device_get_driver(dev), <D as Driver>::DRIVER)
     }
 
-    /// Checks if the device method table has rust_driver_marker_desc
-    ///
-    /// This function must be unsafe since it takes a device_t (i.e. struct _device *) and pointers
-    /// can safely be fabricated from arbitrary values. Device is a device_t which is known to be
-    /// managed by a rust driver so making that the argument type would have been kind of pointless.
-    ///
-    /// The rust marker is inserted at the front of the method table, but non-rust device won't have
-    /// it so this takes O(NumMethods) in the worst-case.
-    ///
-    /// # Safety
-    ///
-    /// The caller must ensure that the argument points to a struct _device for the duration of the
-    /// function.
-    pub unsafe fn device_has_rust_driver(dev_ptr: device_t) -> bool {
-        assert!(!dev_ptr.is_null());
-        let driver = unsafe { bindings::device_get_driver(dev_ptr) };
-        let mut method_ptr = unsafe { (*driver).methods };
-        while unsafe { !(*method_ptr).desc.is_null() } {
-            let desc = unsafe { (*method_ptr).desc };
-            if ptr::eq(desc, rust_driver_marker_desc.0.get()) {
-                return true;
-            }
-            method_ptr = unsafe { method_ptr.add(1) };
-        }
-        false
-    }
-
     pub fn device_is_undetachable(dev: &Device) -> bool {
         let driver = device_get_driver(dev);
         let mut method_ptr = unsafe { (*driver).methods };
@@ -327,48 +301,15 @@ pub mod wrappers {
         true
     }
 
-    /// Get a Ptr to a device softc.
-    ///
-    /// Note the existence of the Device ensures that the device won't be detached for its
-    /// associated lifetime so the returned Ptr has a matching lifetime. To use the softc past that
-    /// scope, turn it into a pointer using `sc.acquire_ptr()`
-    pub fn device_get_softc<D: DeviceIf>(dev: &Device) -> &Softc<D::Softc> {
+    /// Get a softc reference from a &Device
+    pub unsafe fn device_get_softc_unchecked<D: DeviceIf>(dev: &Device) -> &Softc<D::Softc> {
         assert!(device_get_state(dev) == DS_ATTACHED);
         assert!(device_matches_driver::<D>(dev));
         let void_ptr = unsafe { bindings::device_get_softc(dev.as_ptr()) };
+        // SAFETY: delegated to the caller. Having a &Device doesn't necessarily mean you can access
+        // its &Softc. The reverse is true because the softc's lifetime is a subset of the device_t
+        // lifetime which is what allows Softc::device() to be safe.
         unsafe { void_ptr.cast::<Softc<D::Softc>>().as_ref().unwrap() }
-    }
-
-    /// Get a Ptr to the softc for a device managed by a rust driver.
-    ///
-    /// Although this function takes the more generic device_t instead of a rust-specific Device,
-    /// the device must be managed by a rust driver. If it's not an error is returned.
-    ///
-    /// The caller should also ensure the generic parameter `D: DeviceIf` for the driver matches
-    /// what the device is actually using. Otherwise an error is returned.
-    ///
-    /// # Safety
-    ///
-    /// The caller must ensure that the argument points to a valid struct _device and the call to
-    /// this function does not race with device_detach. Since this function starts from a device_t
-    /// it is not allowed to make many assumptions about the device or driver. This means there is
-    /// no reliable way to ensure the device won't be detached while this function runs. Before
-    /// returning this function gets a Ptr to the softc which may catch cases where the caller is
-    /// racing with device_detach, but before that there is no guarantee for detachable devices.
-    pub unsafe fn device_get_softc_unchecked<D: DeviceIf>(
-        dev_ptr: device_t,
-    ) -> Ptr<Softc<D::Softc>> {
-        assert!(!dev_ptr.is_null());
-        // Required to let this function return a Ptr
-        // SAFETY: Safety requirements delegated to caller
-        assert!(unsafe { device_has_rust_driver(dev_ptr) });
-        // SAFETY: Lifetime safety requirements delegated to caller
-        let dev = unsafe { dev_ptr.cast::<Device>().as_ref().unwrap() };
-
-        let sc = device_get_softc::<D>(dev);
-
-        // If device_detach runs after this point it will panic if this Ptr hasn't been dropped
-        sc.acquire_ptr()
     }
 
     /// Marks the device as busy returning a BusyDevice without an associated lifetime.
@@ -420,13 +361,14 @@ pub mod wrappers {
         if res != 0 {
             return Err(ErrCode::from(res));
         }
-        let num_children: usize = devcountp.try_into().map_err(|_| EINVAL)?;
-        let children = if num_children == 0 {
-            Vec::new()
-        } else {
-            unsafe { Vec::from_raw(devlistp, num_children) }
+        // devcountp is an i32 so if it's negative for whatever reason free devlistp and return an
+        // error
+        let Ok(num_children) = usize::try_from(devcountp) else {
+            unsafe { free(devlistp.cast::<c_void>(), M_TEMP::malloc_type()) };
+            return Err(EINVAL);
         };
-        Ok(children)
+        // If num_children was zero this is equivalent to Vec::new()
+        Ok(unsafe { Vec::from_raw(devlistp, num_children) })
     }
 
     pub fn bus_attach_children(dev: &Device) {
@@ -517,8 +459,9 @@ mod tests {
         fn get_stashed_softc(dev: &Device) {
             let test_driver_dev = STASHED_DEVICE.load(Ordering::Relaxed);
             let test_driver_sc =
-                unsafe { device_get_softc_unchecked::<TestDriver>(test_driver_dev) };
-            let another_driver_sc = device_get_softc::<Self>(dev);
+                unsafe { device_get_softc_unchecked::<TestDriver>(Device::new_unchecked(&test_driver_dev)) };
+            let another_driver_sc =
+                unsafe { device_get_softc_unchecked::<Self>(dev) };
         }
     }
     impl DeviceIf for TestDriver {
@@ -628,9 +571,6 @@ mod tests {
             let sc = uninit_sc.init(UndetachableDriverSoftc {});
             if ofw_bus_is_compatible(sc.device(), c"undetachable_driver,check_undetachable") {
                 assert!(device_is_undetachable(sc.device()));
-                // It isn't easy to test !has_rust_driver() w/o really complicating the
-                // method_table! macro so only this is tested
-                assert!(unsafe { device_has_rust_driver(sc.device().as_ptr()) });
             }
             Ok(())
         }

@@ -227,6 +227,9 @@ impl<T, M: Malloc> Vec<T, M> {
     }
 
     pub(crate) unsafe fn from_raw(ptr: *mut T, len: usize) -> Vec<T, M> {
+        if len == 0 {
+            return Vec::new();
+        }
         let ptr = NonNull::new(ptr).unwrap();
         Self {
             ptr,
