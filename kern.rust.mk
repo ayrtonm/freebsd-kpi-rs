@@ -26,7 +26,10 @@ RUST_LIB_SRC:= ${RUST_LIB_SRC}/lib/rustlib/src/rust/library
 .endif
 
 # crate-independent build flags
-RUSTFLAGS= --target=${RUST_TARGET} --edition 2024 -Copt-level=3 -Ccodegen-units=1 -Cembed-bitcode=yes -Clto=thin -Awarnings -Dunused_must_use -Cdebuginfo=full
+RUSTFLAGS= --target=${RUST_TARGET} --edition 2024 -Copt-level=3 -Ccodegen-units=1 -Cembed-bitcode=yes -Clto=thin -Dunused_must_use -Cdebuginfo=full -Coverflow-checks=true
+
+# Warnings can be very noisy so uncomment this to disable them
+#RUSTFLAGS+= -Awarnings
 
 .if ${TARGET_ARCH} == aarch64
 

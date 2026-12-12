@@ -155,4 +155,5 @@ ports rustc package with a pinned version. The longer term solution that would a
 from C is to use [mrustc](https://github.com/thepowersgang/mrustc) (a rust compiler written in
 C++) to bootstrap a specific version of rustc from source. The choice of versions is again flexible,
 but it'd be good to try to [match src's clang version](https://doc.rust-lang.org/rustc/linker-plugin-lto.html#toolchain-compatibility)
-to permit cross-language LTO.
+to permit cross-language LTO. For a shorter process using mrustc directly is also an option though
+its README says it has "terrible error messages" as it's mainly intended for bootstrapping rustc.
