@@ -212,7 +212,7 @@ pub mod prelude {
     #[cfg(feature = "std")]
     pub use std::{print, println};
 
-    pub use crate::ffi::{PinnedFields, PinIndex};
+    pub use crate::ffi::{PinIndex, PinnedFields};
 
     #[doc(inline)]
     pub use crate::err_codes::*;

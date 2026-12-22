@@ -26,18 +26,17 @@
  * SUCH DAMAGE.
  */
 
-use crate::bindings::{socket, ucred, protosw, vnet};
-use crate::kobj::AsRustType;
-use crate::proc::Ucred;
-use crate::prelude::*;
-use crate::proc::Thread;
+use crate::bindings::{protosw, socket, ucred, vnet};
+use crate::define_interface;
 use crate::ffi::{Ptr, Refcounted};
-use crate::{define_interface};
+use crate::kobj::AsRustType;
+use crate::prelude::*;
+use crate::proc::{Thread, Ucred};
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
-use core::mem::MaybeUninit;
 use core::marker::PhantomData;
-use core::sync::atomic::{AtomicU16, AtomicPtr, Ordering};
+use core::mem::MaybeUninit;
+use core::sync::atomic::{AtomicPtr, AtomicU16, Ordering};
 
 pub type SockAddr = bindings::sockaddr;
 

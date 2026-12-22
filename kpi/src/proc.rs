@@ -26,12 +26,12 @@
  * SUCH DAMAGE.
  */
 
-use crate::bindings::{MAXCOMLEN, proc, ucred, pgrp, session, pid_t};
+use crate::bindings::{MAXCOMLEN, pgrp, pid_t, proc, session, ucred};
 use crate::ffi::{Ptr, Refcounted};
 use crate::prelude::*;
 use core::ffi::{CStr, c_char};
-use core::slice::from_raw_parts;
 use core::ptr::NonNull;
+use core::slice::from_raw_parts;
 
 define_wrapper_type!(CurThread, thread);
 define_wrapper_type!(CurProc, proc);
@@ -192,7 +192,9 @@ impl SessionLockGuard<'_> {
         let login_ptr = unsafe { &raw mut (*sess_ptr).s_login };
         // cast from *mut [c_char; N] to u8
         let ptr = login_ptr.cast::<u8>();
-        const fn array_ptr_len<T, const N: usize>(_: *mut [T; N]) -> usize { N }
+        const fn array_ptr_len<T, const N: usize>(_: *mut [T; N]) -> usize {
+            N
+        }
         let len = array_ptr_len(login_ptr);
         unsafe { from_raw_parts(ptr, len) }
     }

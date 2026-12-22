@@ -34,7 +34,7 @@ use crate::prelude::*;
 use crate::proc::{CurThread, Thread};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr::NonNull;
-use core::slice::{from_raw_parts_mut, from_raw_parts};
+use core::slice::{from_raw_parts, from_raw_parts_mut};
 use core::sync::atomic::Ordering;
 
 define_wrapper_type!(CDev, cdev);
@@ -296,12 +296,7 @@ pub mod wrappers {
         };
 
         let res = unsafe {
-            bindings::make_dev_s(
-                &raw mut args_raw,
-                &raw mut outp,
-                c"%s".as_ptr(),
-                name_ptr,
-            )
+            bindings::make_dev_s(&raw mut args_raw, &raw mut outp, c"%s".as_ptr(), name_ptr)
         };
         if res != 0 {
             return Err(ErrCode::from(res));

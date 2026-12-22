@@ -451,10 +451,10 @@ mod tests {
     impl AnotherDriver {
         fn get_stashed_softc(dev: &Device) {
             let test_driver_dev = STASHED_DEVICE.load(Ordering::Relaxed);
-            let test_driver_sc =
-                unsafe { device_get_softc_unchecked::<TestDriver>(Device::new_unchecked(&test_driver_dev)) };
-            let another_driver_sc =
-                unsafe { device_get_softc_unchecked::<Self>(dev) };
+            let test_driver_sc = unsafe {
+                device_get_softc_unchecked::<TestDriver>(Device::new_unchecked(&test_driver_dev))
+            };
+            let another_driver_sc = unsafe { device_get_softc_unchecked::<Self>(dev) };
         }
     }
     impl DeviceIf for TestDriver {
