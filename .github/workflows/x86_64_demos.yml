@@ -12,7 +12,7 @@ jobs:
 
     steps:
     - name: Install packages
-      run: sudo apt-get -yq install bmake libarchive-dev clang-18 lld-18
+      run: sudo apt-get update && sudo apt-get -yq install bmake libarchive-dev clang-18 lld-18
 
     - name: Get rust toolchain
       run: |
