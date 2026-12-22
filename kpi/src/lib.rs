@@ -183,11 +183,11 @@ pub mod misc {
     pub fn atomic_set_32(p: &AtomicU32, x: u32) {
         unsafe { bindings::atomic_set_32(p.as_ptr(), x) }
     }
-    pub fn CPU_SET(cpu: u_int, set: *mut cpuset_t) {
-        unsafe { bindings::rust_bindings_CPU_SET(cpu, set) }
+    pub fn CPU_SET(cpu: u_int, set: *mut cpuset_t) -> u_int {
+        unsafe { bindings::fn_CPU_SET(cpu, set) }
     }
     pub fn CPU_ISSET(cpu: u_int, set: &cpuset_t) -> bool {
-        unsafe { bindings::rust_bindings_CPU_ISSET(cpu, set as *const cpuset_t as *mut cpuset_t) }
+        unsafe { bindings::fn_CPU_ISSET(cpu, set as *const cpuset_t as *mut cpuset_t) }
     }
 }
 

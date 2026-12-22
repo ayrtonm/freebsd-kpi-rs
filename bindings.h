@@ -152,32 +152,6 @@ extern struct bus_space memmap_bus;
  */
 #pragma clang diagnostic ignored "-Wmissing-prototypes"
 
-void
-rust_bindings_CPU_SET(u_int cpu, cpuset_t *set) {
-    CPU_SET(cpu, set);
-}
-
-bool
-rust_bindings_CPU_ISSET(u_int cpu, cpuset_t *set) {
-    return CPU_ISSET(cpu, set);
-}
-
-#if defined(__aarch64__)
-uint64_t
-rust_bindings_CPU_AFFINITY(u_int cpu) {
-    return CPU_AFFINITY(cpu);
-}
-
-uint64_t
-rust_bindings_CPU_AFF0(uint64_t mpidr) {
-    return CPU_AFF0(mpidr);
-}
-
-uint64_t
-rust_bindings_CPU_AFF1(uint64_t mpidr) {
-    return CPU_AFF1(mpidr);
-}
-#endif
 
 #define FN1(macro, ret, ty1) \
     ret fn_##macro(ty1 a) { \
@@ -203,6 +177,14 @@ rust_bindings_CPU_AFF1(uint64_t mpidr) {
     ret fn_##macro(ty1 a, ty2 b, ty3 c, ty4 d, ty5 e) { \
         return macro(a, b, c, d, e); \
     }
+
+FN2(CPU_SET, u_int, u_int, cpuset_t*);
+FN2(CPU_ISSET, bool, u_int, cpuset_t*);
+#if defined(__aarch64__)
+FN1(CPU_AFFINITY, uint64_t, u_int);
+FN1(CPU_AFF0, uint64_t, uint64_t);
+FN1(CPU_AFF1, uint64_t, uint64_t);
+#endif
 
 FN5(bus_space_barrier, void, bus_space_tag_t, bus_space_handle_t, bus_size_t, bus_size_t, int);
 FN4(bus_barrier, void, struct resource*, bus_size_t, bus_size_t, int);
@@ -246,4 +228,8 @@ BUS_N(2, uint16_t);
 BUS_N(4, uint32_t);
 #if defined(__aarch64__)
 BUS_N(8, uint64_t);
+#endif
+
+#if defined(WITH_SOUND)
+FN3(SND_FORMAT, uint32_t, uint32_t, uint32_t, uint32_t);
 #endif

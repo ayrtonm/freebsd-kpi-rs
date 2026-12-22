@@ -46,14 +46,14 @@ pub mod wrappers {
     }
 
     pub fn CPU_AFFINITY(cpu: u_int) -> u64 {
-        unsafe { bindings::rust_bindings_CPU_AFFINITY(cpu) }
+        unsafe { bindings::fn_CPU_AFFINITY(cpu) }
     }
 
     pub fn CPU_AFF0(mpidr: u64) -> u64 {
-        unsafe { bindings::rust_bindings_CPU_AFF0(mpidr) }
+        unsafe { bindings::fn_CPU_AFF0(mpidr) }
     }
     pub fn CPU_AFF1(mpidr: u64) -> u64 {
-        unsafe { bindings::rust_bindings_CPU_AFF1(mpidr) }
+        unsafe { bindings::fn_CPU_AFF1(mpidr) }
     }
 }
 
