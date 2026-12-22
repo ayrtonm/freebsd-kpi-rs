@@ -339,31 +339,8 @@ impl Drop for RawSpinLockGuard<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::bindings::u_int;
     use crate::prelude::*;
     use crate::sync::arc::Arc;
-    use core::sync::atomic::{AtomicU32, Ordering};
-
-    #[unsafe(no_mangle)]
-    fn rust_bindings_refcount_init(count: *mut u_int, value: u_int) {
-        unsafe { AtomicU32::from_ptr(count).store(value, Ordering::Relaxed) }
-    }
-
-    #[unsafe(no_mangle)]
-    fn rust_bindings_refcount_load(count: *mut u_int) -> u_int {
-        unsafe { AtomicU32::from_ptr(count).load(Ordering::Relaxed) }
-    }
-
-    #[unsafe(no_mangle)]
-    fn rust_bindings_refcount_acquire(count: *mut u_int) -> u_int {
-        unsafe { AtomicU32::from_ptr(count).fetch_add(1, Ordering::Relaxed) }
-    }
-
-    #[unsafe(no_mangle)]
-    fn rust_bindings_refcount_release(count: *mut u_int) -> bool {
-        let old_val = unsafe { AtomicU32::from_ptr(count).fetch_sub(1, Ordering::Relaxed) };
-        old_val == 1
-    }
 
     #[test]
     fn arc() {
