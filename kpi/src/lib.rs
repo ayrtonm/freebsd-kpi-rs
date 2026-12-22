@@ -183,6 +183,7 @@ pub mod misc {
     pub fn atomic_set_32(p: &AtomicU32, x: u32) {
         unsafe { bindings::atomic_set_32(p.as_ptr(), x) }
     }
+    // FIXME: not sound
     pub fn CPU_SET(cpu: u_int, set: *mut cpuset_t) -> u_int {
         unsafe { bindings::fn_CPU_SET(cpu, set) }
     }

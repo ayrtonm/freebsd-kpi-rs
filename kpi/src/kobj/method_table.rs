@@ -68,8 +68,7 @@ macro_rules! method_table {
 
             type MethodTableFn = Option<unsafe extern "C" fn()>;
 
-            // This macro adds two extra methods. One for the null terminator and another to mark
-            // this as a rust driver.
+            // This macro adds an extra method for the null terminator.
             #[unsafe(no_mangle)]
             pub static $method_table: MethodTable<{ NUM_METHODS + 1 }> =
                 MethodTable(UnsafeCell::new([

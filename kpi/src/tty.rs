@@ -97,7 +97,7 @@ macro_rules! println {
                 &mut $crate::tty::TTY,
                 format_args!($($args)*)
             ).ok();
-            unsafe { core::hint::black_box(bindings::printf(c"\n".as_ptr())); }
+            unsafe { core::hint::black_box($crate::bindings::printf(c"\n".as_ptr())); }
         }
     };
 }
@@ -110,7 +110,7 @@ macro_rules! device_print {
             unsafe {
                 use $crate::tty::DebugDevice;
                 let dev = ($dev).as_device_t();
-                bindings::device_printf(dev, c"".as_ptr());
+                $crate::bindings::device_printf(dev, c"".as_ptr());
             }
             <$crate::tty::TTY as core::fmt::Write>::write_fmt(
                 &mut $crate::tty::TTY,
@@ -125,7 +125,7 @@ macro_rules! device_println {
     ($dev:expr, $($args:tt)*) => {
         {
             $crate::device_print!($dev, $($args)*);
-            unsafe { core::hint::black_box(bindings::printf(c"\n".as_ptr())); }
+            unsafe { core::hint::black_box($crate::bindings::printf(c"\n".as_ptr())); }
         }
     };
 }

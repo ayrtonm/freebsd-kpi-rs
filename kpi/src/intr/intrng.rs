@@ -190,7 +190,7 @@ pub type IrqSrc<T> = SubClass<intr_irqsrc, T>;
 
 /// The PIC interface defined by pic_if.m
 #[diagnostic::on_unimplemented(message = "
-Implement the device interface trait and define the softc as follows
+Implement the pic interface trait and define the IRQ src subclass as follows
 
 ```
 use kpi::intr::PicIf;

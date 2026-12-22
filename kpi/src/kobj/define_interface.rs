@@ -164,7 +164,7 @@ macro_rules! define_c_function {
             // Call init glue if any
             $($($init_glue)*)*
 
-            // Call the rust implementation, coercing to the result type if specified
+            // Call the rust implementation
             let res = <$driver_ty as $trait>::$fn_name($($($prefix_args,)*)* $($arg_name,)*);
 
             $(let $res_name = &res;)*

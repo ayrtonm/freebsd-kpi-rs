@@ -57,7 +57,9 @@ impl<B, F> SubClassOf<B> for SubClass<B, F> {}
 ///
 /// ```
 ///
-/// For example if `B` is a struct with a field named `baz`, a subclass allows getting its address using `base!(&my_subclass->baz)` and accessing it using `unsafe { base!(my_subclass->baz) = baz_value };` or
+/// For example if `B` is a struct with a field named `baz`, a subclass allows getting its address
+/// using `base!(&my_subclass->baz)` and accessing it using
+/// `unsafe { base!(my_subclass->baz) = baz_value };` or
 /// `let baz_value = unsafe { base!(my_subclass->baz) };`. Since the base class is assumed to be
 /// shared with C code it requires the user to manually ensure that the field is not being accessed
 /// concurrently by other threads.
@@ -65,7 +67,7 @@ impl<B, F> SubClassOf<B> for SubClass<B, F> {}
 pub struct SubClass<B, F> {
     // This needs to be first for some uses of subclass (e.g. simplebus subclass drivers)
     base_class: UnsafeCell<MaybeUninit<B>>,
-    // Refra fields last allows making them unsized
+    // Extra fields last allows making them unsized if it becomes needed eventually
     sub_fields: F,
 }
 
@@ -98,8 +100,7 @@ impl<B, F> SubClass<B, F> {
     }
 
     pub fn base_ptr_from_raw(sub: *mut Self) -> *mut B {
-        let res: *mut UnsafeCell<MaybeUninit<B>> = unsafe { &raw mut (*sub).base_class };
-        res.cast::<B>()
+        sub.cast::<B>()
     }
 
     pub fn as_base_ptr(sub: &Self) -> *mut B {

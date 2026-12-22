@@ -91,7 +91,7 @@ impl Drop for BusyDevice {
 
 /// The result of probing a device with a driver.
 ///
-/// This intentionally has no constructors and instead can be created by using the `BUS_PROBE_*`
+/// This intentionally has no `new` method and instead can be created by using the `BUS_PROBE_*`
 /// constants in [`crate::prelude`].
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -111,9 +111,7 @@ impl<'a, T> AsRustType<'a, &'a Uninit<T>> for device_t {
     }
 }
 
-// Allows turning a device_t argument appearing in kobj interfaces into a Pin<&T> to any type. It's
-// the responsibility of a kobj trait authors to restrict the Ptr to the softc's type or to one of
-// its base classes.
+// Allows turning a device_t argument appearing in kobj interfaces into a &Softc<T>
 impl<'a, T> AsRustType<'a, &'a Softc<T>> for device_t {
     unsafe fn as_rust_type(&'a self) -> &'a Softc<T> {
         let void_ptr = unsafe { bindings::device_get_softc(*self) };
@@ -136,13 +134,11 @@ define_interface! {
         with drop glue |res| {
             use $crate::ffi::Uninit;
             use core::sync::atomic::Ordering;
-            // drop glue is only called if device_attach succeeded
-            if !Uninit::is_init(dev) {
-                if res.is_ok() {
-                    device_println!(dev.device(), "Must call .init() on Uninit<Softc> in device_attach");
-                    return bindings::ENXIO;
-                }
-            } else if res.is_err() {
+            if res.is_ok() && !Uninit::is_init(dev) {
+                device_println!(dev.device(), "Must call .init() on Uninit<Softc> in device_attach");
+                return bindings::ENXIO;
+            }
+            if res.is_err() {
                 // device_attach failed, but init ran so we need to drop the softc before newbus
                 // frees it. device_attach has the same requirement as device_detach where we need
                 // to quiesce callbacks if it fails. I'm sure many drivers do not do this creating
@@ -189,15 +185,14 @@ define_interface! {
 /// This is used to match devices to drivers during autoconfiguration and allow drivers to handle
 /// system events such as suspend, resume and shutdown.
 ///
-/// All drivers defined by [`driver!`][crate::driver] must implement this trait to at least define
-/// their softc type. Any methods left unimplemented will just panic if called.
+/// All drivers defined by [`define_driver!`][crate::define_driver] must implement this trait to at
+/// least define their softc type. Any methods left unimplemented will just panic if called.
 ///
-/// The softc type associated with each `DeviceIf` impl has the bounds `'static + Sync`. `'static`
-/// means any references in the softc must always point to global data. The softc will generally own
-/// or share the data it contains rather than use references so this is usually not a problem. The
-/// `Sync` bound roughly means that all fields in the softc must be safe to share between multiple
-/// threads.
-
+/// The softc type associated with each `DeviceIf` impl has the bounds `'static + Sync + Send`.
+/// `'static` means any references in the softc must always point to global data. The softc will
+/// generally own or share the data it contains rather than use references so this is usually not a
+/// problem. The `Sync + Send` bounds roughly mean that all fields in the softc must be safe to
+/// share between multiple threads.
 #[diagnostic::on_unimplemented(message = "
 Implement the device interface trait and define the softc as follows
 
@@ -227,7 +222,7 @@ pub trait DeviceIf: Driver {
     /// Used to initialize a driver.
     ///
     /// All implementations must call [`init`][crate::ffi::Uninit::init] on the `uninit_sc`
-    /// argument before this function returns to avoid a panic at runtime.
+    /// argument before this function returns. Otherwise attach returns ENXIO.
     fn device_attach(uninit_sc: &Uninit<Self::Softc>) -> Result<()> {
         unimplemented!()
     }
@@ -345,9 +340,7 @@ pub mod wrappers {
             Err(ENULLPTR)
         } else {
             // SAFETY: This returns a Device for the parent with a lifetime tied to the child Device
-            // which is fine since the parent must live at least as long as the child. The function
-            // signature annotates lifetimes explicitly for clarity, but omitting them gives the
-            // same result due to rust's lifetime elision rules.
+            // which is fine since the parent must live at least as long as the child.
             Ok(unsafe { res.cast::<Device>().as_ref().unwrap() })
         }
     }

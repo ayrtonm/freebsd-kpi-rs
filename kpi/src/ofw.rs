@@ -142,8 +142,8 @@ pub mod wrappers {
 
     /// Checks if a device is compatible with any entries in `compat`.
     ///
-    /// Returns a reference to the first compatible entry or `Err` if none are found. Unlike the C
-    /// version, `compat` does not need to be explicitly terminated by a null entry.
+    /// Returns a reference to the first compatible entry's data or `Err` if none are found. Unlike
+    /// the C version, `compat` does not need to be explicitly terminated by a null entry.
     pub fn ofw_bus_search_compatible<T, const N: usize>(
         dev: &Device,
         compat: &OfwCompatData<T, N>,

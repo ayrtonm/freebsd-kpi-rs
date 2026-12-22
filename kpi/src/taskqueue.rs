@@ -43,9 +43,9 @@ use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering, fence};
 
 /// A pointer to a taskqueue struct.
 ///
-/// taskqueue_* functions rely on **the pointer's** address (read: &sc->sc_taskq, not the address
-/// that sc->sc_taskq points to) being stable so they take a Pin<&Taskqueue> argument. To get a
-/// Pin<&Taskqueue> from a Taskqueue softc field use `sc.pin_field().sc_taskq`.
+/// Some taskqueue_* functions rely on **the pointer's** address (read: &sc->sc_taskq, not the
+/// address that sc->sc_taskq points to) being stable so they take a Pin<&Taskqueue> argument. To
+/// get a Pin<&Taskqueue> from a Taskqueue softc field use `sc.pin_field().sc_taskq`.
 #[derive(Debug)]
 pub struct Taskqueue {
     inner: AtomicPtr<taskqueue>,

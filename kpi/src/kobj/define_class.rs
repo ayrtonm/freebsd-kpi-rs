@@ -46,7 +46,7 @@ macro_rules! define_class {
             }
         }
 
-        // Rust cannot access the only instance of $driver_ty created so we can impl Sync to allow
+        // Rust cannot access the only instance of $class_ty created so we can impl Sync to allow
         // creating a static
         unsafe impl Sync for $class_ty {}
 

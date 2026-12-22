@@ -223,7 +223,7 @@ unsafe impl<T> Refcounted for Softc<T> {
 ///
 /// This is only ever passed in as an argument to `device_attach`. The only methods you need are
 /// `uninit_sc.device()` (analogous to `sc.device()`) and `uninit_sc.init()` which gives you a
-/// `&Softc<T>`. `init` must be called exactly once otherwise `device_attach` will panic.
+/// `&Softc<T>`. `init` must be called exactly once otherwise `device_attach` returns ENXIO.
 ///
 /// Note that `&Softc<T>` that gets passed in to other kobj methods provides access to the same
 /// `&Device` so you don't need to explicitly have a field for the device in the softc `T` type.
@@ -241,8 +241,8 @@ impl<T> Uninit<T> {
             (*sc_ptr).dev = Some(NonNull::new(dev).unwrap());
             // If a softc has both a device_t and a cdev pointer, the device_t is always initialized
             // first since newbus allocates the device softc. That means there should be no case
-            // where this was already initialized to Some. We have to initialize it to soundly
-            // create references to the entire Softc so None is the correct value here.
+            // where this was already non-null. We have to initialize it anyway to soundly create
+            // references to the entire Softc so null is the correct value here.
             (*sc_ptr).cdev = AtomicPtr::new(null_mut());
             (*sc_ptr).mtype = None;
             sc_ptr.cast::<Self>().as_ref().unwrap()
@@ -330,7 +330,7 @@ impl<T> Uninit<T> {
 /// methods and fields in `T`.
 ///
 /// If you have a softc `Ptr` and a function requires a pinned reference you can call
-/// `my_sc_ptr.pin()` to get a `Pin<&T>` or `my_sc_ptr.pin_field().some_field` to get a
+/// `my_sc_ptr.as_pin()` to get a `Pin<&T>` or `my_sc_ptr.pin_field().some_field` to get a
 /// `Pin<&SomeField>`. Non-softc `Ptr`s may not have these methods available.
 #[repr(C)]
 #[derive(Debug)]

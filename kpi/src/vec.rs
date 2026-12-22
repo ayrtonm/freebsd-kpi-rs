@@ -176,7 +176,9 @@ impl<T, M: Malloc> Vec<T, M> {
         self.try_set_capacity(self.len, flags)
     }
 
-    /// Appends `value` returning `Some(value)` if there is not enough space to do so without resizing.
+    /// Appends `value` returning `Err` if there isn't enough space to do so without resizing.
+    ///
+    /// Returns a mutable reference to the appended value on success.
     pub fn push_within_capacity(&mut self, value: T) -> core::result::Result<&mut T, T> {
         if self.len < self.capacity {
             let res_ptr = unsafe {
@@ -272,7 +274,7 @@ impl<'a, T, M: Malloc> IntoIterator for &'a Vec<T, M> {
     type Item = &'a T;
     type IntoIter = slice::Iter<'a, T>;
     fn into_iter(self) -> <&'a Vec<T> as IntoIterator>::IntoIter {
-        // Rely on DerefMut<[T]> to use core::slice impl
+        // Rely on Deref<[T]> to use core::slice impl
         self.iter()
     }
 }
