@@ -534,7 +534,7 @@ pub const __clang__: i32 = 1;
 pub const __clang_major__: i32 = 21;
 pub const __clang_minor__: i32 = 0;
 pub const __clang_patchlevel__: i32 = 0;
-pub const __clang_version__: &[u8; 26] = b"21.0.0 (clang-2100.4.1.1)\0";
+pub const __clang_version__: &[u8; 26] = b"21.0.0 (clang-2100.5.3.3)\0";
 pub const __GNUC__: i32 = 4;
 pub const __GNUC_MINOR__: i32 = 2;
 pub const __GNUC_PATCHLEVEL__: i32 = 1;
@@ -566,7 +566,7 @@ pub const __FPCLASS_POSSUBNORMAL: i32 = 128;
 pub const __FPCLASS_POSNORMAL: i32 = 256;
 pub const __FPCLASS_POSINF: i32 = 512;
 pub const __PRAGMA_REDEFINE_EXTNAME: i32 = 1;
-pub const __VERSION__: &[u8; 37] = b"Apple LLVM 21.0.0 (clang-2100.4.1.1)\0";
+pub const __VERSION__: &[u8; 37] = b"Apple LLVM 21.0.0 (clang-2100.5.3.3)\0";
 pub const __OBJC_BOOL_IS_BOOL: i32 = 0;
 pub const __CONSTANT_CFSTRINGS__: i32 = 1;
 pub const __clang_literal_encoding__: &[u8; 6] = b"UTF-8\0";
@@ -1088,6 +1088,7 @@ pub const EJUSTRETURN: i32 = -2;
 pub const ENOIOCTL: i32 = -3;
 pub const EDIRIOCTL: i32 = -4;
 pub const ERELOOKUP: i32 = -5;
+pub const EFAILEDINSMR: i32 = -6;
 pub const CLOCK_REALTIME: i32 = 0;
 pub const CLOCK_VIRTUAL: i32 = 1;
 pub const CLOCK_PROF: i32 = 2;
@@ -2537,6 +2538,9 @@ pub const SINGLE_NO_EXIT: i32 = 0;
 pub const SINGLE_EXIT: i32 = 1;
 pub const SINGLE_BOUNDARY: i32 = 2;
 pub const SINGLE_ALLPROC: i32 = 3;
+pub const TSC_BOUNDARY: i32 = 0;
+pub const TSC_NOSUSPEND: i32 = 1;
+pub const TSC_SLEEPQ: i32 = 2;
 pub const PID_MAX: i32 = 99999;
 pub const NO_PID: i32 = 100000;
 pub const THREAD0_TID: i32 = 100000;
@@ -3479,6 +3483,25 @@ pub const MSR_IA32_HWP_REQUEST_PKG: i32 = 1906;
 pub const MSR_IA32_HWP_INTERRUPT: i32 = 1907;
 pub const MSR_IA32_HWP_REQUEST: i32 = 1908;
 pub const MSR_IA32_HWP_STATUS: i32 = 1911;
+pub const MSR_CORE_C1_RESIDENCY: i32 = 1632;
+pub const MSR_CORE_C3_RESIDENCY: i32 = 1020;
+pub const MSR_CORE_C6_RESIDENCY: i32 = 1021;
+pub const MSR_CORE_C6_RESIDENCY_PHI: i32 = 1023;
+pub const MSR_CORE_C7_RESIDENCY: i32 = 1022;
+pub const MSR_MC0_RESIDENCY_PHI: i32 = 1020;
+pub const MSR_MC6_RESIDENCY: i32 = 1636;
+pub const MSR_MC6_RESIDENCY_PHI: i32 = 1021;
+pub const MSR_PKG_CST_CONFIG_CONTROL: i32 = 226;
+pub const MSR_PKG_C2_RESIDENCY: i32 = 1549;
+pub const MSR_PKG_C2_RESIDENCY_ATOM: i32 = 1016;
+pub const MSR_PKG_C3_RESIDENCY: i32 = 1016;
+pub const MSR_PKG_C4_RESIDENCY_ATOM: i32 = 1017;
+pub const MSR_PKG_C6_RESIDENCY: i32 = 1017;
+pub const MSR_PKG_C6_RESIDENCY_ATOM: i32 = 1018;
+pub const MSR_PKG_C7_RESIDENCY: i32 = 1018;
+pub const MSR_PKG_C8_RESIDENCY: i32 = 1584;
+pub const MSR_PKG_C9_RESIDENCY: i32 = 1585;
+pub const MSR_PKG_C10_RESIDENCY: i32 = 1586;
 pub const MSR_VMX_BASIC: i32 = 1152;
 pub const MSR_VMX_PINBASED_CTLS: i32 = 1153;
 pub const MSR_VMX_PROCBASED_CTLS: i32 = 1154;
@@ -3643,7 +3666,7 @@ pub const IA32_PKG_THERM_STATUS_HFI_UPDATED: i32 = 67108864;
 pub const IA32_PKG_THERM_INTERRUPT_HFI_ENABLE: i32 = 33554432;
 pub const IA32_FRED_CONFIG_CSL_MASK: i32 = 3;
 pub const IA32_FRED_CONFIG_DECR_SSP: i32 = 8;
-pub const IA32_FRED_CONFIG_REDZONESZ_MASK: i32 = 224;
+pub const IA32_FRED_CONFIG_REDZONESZ_MASK: i32 = 448;
 pub const IA32_FRED_CONFIG_REDZONESZ_SHIFT: i32 = 6;
 pub const IA32_FRED_CONFIG_REDZONESZ_MULT: i32 = 64;
 pub const IA32_FRED_CONFIG_EXTINT_SLC_MASK: i32 = 1536;
@@ -6058,6 +6081,7 @@ pub type dumper_t = ::core::option::Option<
 pub type dumper_start_t = ::core::option::Option<
     unsafe extern "C" fn(
         di: *mut dumperinfo,
+        kdh: *mut kerneldumpheader,
         key: *mut ::core::ffi::c_void,
         keysize: u32,
     ) -> ::core::ffi::c_int,
@@ -9215,7 +9239,7 @@ pub struct pcpu {
     pub pc_allcpu: pcpu__bindgen_ty_1,
     pub pc_spinlocks: *mut lock_list_entry,
     pub pc_cp_time: [::core::ffi::c_long; 5usize],
-    pub pc_device: *mut _device,
+    pub pc_unused0: *mut ::core::ffi::c_void,
     pub pc_netisr: *mut ::core::ffi::c_void,
     pub pc_vfs_freevnodes: i8,
     pub pc_unused1: [::core::ffi::c_char; 3usize],
@@ -24362,7 +24386,7 @@ unsafe extern "C" {
     pub fn sigacts_free(ps: *mut sigacts);
     pub fn sigacts_hold(ps: *mut sigacts) -> *mut sigacts;
     pub fn sigacts_shared(ps: *mut sigacts) -> ::core::ffi::c_int;
-    pub fn sig_ast_checksusp(td: *mut thread) -> ::core::ffi::c_int;
+    pub fn sig_ast_checksusp(td: *mut thread, how: ::core::ffi::c_int) -> ::core::ffi::c_int;
     pub fn sig_ast_needsigchk(td: *mut thread) -> ::core::ffi::c_int;
     pub fn sig_drop_caught(p: *mut proc_);
     pub fn sigexit(td: *mut thread, sig: ::core::ffi::c_int);
@@ -25991,6 +26015,7 @@ unsafe extern "C" {
     pub fn lapic_enable_pcint() -> ::core::ffi::c_int;
     pub fn lapic_disable_pcint();
     pub fn lapic_reenable_pcint();
+    pub fn lapic_pcint_masked() -> bool_;
     pub fn lapic_enable_cmc();
     pub fn lapic_enable_mca_elvt() -> ::core::ffi::c_int;
     pub fn lapic_ipi_raw(icrlo: register_t, dest: u_int);
@@ -28356,8 +28381,8 @@ unsafe extern "C" {
     ) -> ::core::ffi::c_int;
     pub fn sotoxsocket(so: *mut socket, xso: *mut xsocket);
     pub fn sbtoxsockbuf(sb: *mut sockbuf, xsb: *mut xsocket_xsockbuf);
-    pub fn rust_bindings_CPU_SET(cpu: u_int, set: *mut cpuset_t);
-    pub fn rust_bindings_CPU_ISSET(cpu: u_int, set: *mut cpuset_t) -> bool_;
+    pub fn fn_CPU_SET(a: u_int, b: *mut cpuset_t) -> u_int;
+    pub fn fn_CPU_ISSET(a: u_int, b: *mut cpuset_t) -> bool_;
     pub fn fn_bus_space_barrier(
         a: bus_space_tag_t,
         b: bus_space_handle_t,
@@ -28421,4 +28446,5 @@ unsafe extern "C" {
     pub fn fn_bus_read_4(res: *mut resource, offset: bus_size_t) -> u32;
     pub fn fn_bus_write_region_4(res: *mut resource, o: bus_size_t, p: *mut u32, count: bus_size_t);
     pub fn fn_bus_write_4(res: *mut resource, offset: bus_size_t, value: u32);
+    pub fn fn_SND_FORMAT(a: u32, b: u32, c: u32) -> u32;
 }
